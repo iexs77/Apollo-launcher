@@ -49,7 +49,7 @@ static float g_cpuPct=-1,g_gpuPct=-1,g_ramPct=-1,g_vramPct=-1; static double g_r
 static float g_liveFps=-1; static float g_liveMs=-1; static DWORD g_lastSample=0;
 static void sampleStats(bool heavy=true);
 static bool g_advOpen=false;
-static const int APP_VERSION=10003; // V1.0.3 (major*10000+minor*100+patch)
+static const int APP_VERSION=10004; // V1.0.4 (major*10000+minor*100+patch)
 static string appVersionStr(){return "V"+to_string(APP_VERSION/10000)+"."+to_string((APP_VERSION/100)%100)+"."+to_string(APP_VERSION%100);}
 static string g_updTag,g_updUrl,g_updSha,g_updState;
 static volatile bool g_updAvail=false,g_updBusy=false,g_updChecking=false; static string g_updStatus="Not checked yet"; static float g_panelScroll=0,g_panelMaxScroll=0;
@@ -192,11 +192,12 @@ static string engineDir(){return exeDir()+"\\engine";}
 static string engineExe(){return engineDir()+"\\mena-engine.exe";}
 static bool integratedEngine(){return exists(engineExe());}
 static bool pathsOkCached(){DWORD now=GetTickCount();
- if(now-g_pathsT>2000){g_pathsT=now;g_pathsOk=(integratedEngine()||exists(g_runtimeDir+"\\vodka.exe"))&&exists(g_gameDir+"\\game_scarlett_master.exe");}
+ if(now-g_pathsT>2000){g_pathsT=now;g_pathsOk=integratedEngine()&&exists(g_gameDir+"\\game_scarlett_master.exe");}
  return g_pathsOk;}
-// Integrated engine beside the launcher wins; external runtime is fallback.
-static string runtimeExe(){return integratedEngine()?engineExe():g_runtimeDir+"\\vodka.exe";}
-static string runtimeWorkDir(){return integratedEngine()?engineDir():g_runtimeDir;}
+// Integrated engine only: engine\\mena-engine.exe beside the launcher.
+// No external runtime is ever asked for or used.
+static string runtimeExe(){return engineExe();}
+static string runtimeWorkDir(){return engineDir();}
 static string gameExe(){return g_gameDir+"\\game_scarlett_master.exe";}
 static void toast(const string&s){g_toast=s;g_toastT=GetTickCount();}
 static string pickFolder(const char*title){
@@ -205,10 +206,9 @@ static string pickFolder(const char*title){
  char path[MAX_PATH];SHGetPathFromIDListA(id,path);CoTaskMemFree(id);return path;
 }
 static bool ensurePaths(){
- if(!integratedEngine()&&!exists(runtimeExe())){
-   MessageBoxA(g_h,"Choose the runtime folder (the folder that contains the game runtime).","GTA VI MENA",MB_ICONINFORMATION);
-   string d=pickFolder("Select runtime folder");if(d.empty())return false;g_runtimeDir=d;
-   if(!exists(runtimeExe())){MessageBoxA(g_h,"Runtime not found in that folder.","GTA VI MENA",MB_ICONERROR);return false;}
+ if(!integratedEngine()){
+   MessageBoxA(g_h,"The built-in engine is missing (engine\\mena-engine.exe). Reinstall GTA VI MENA or check for updates in Settings.","GTA VI MENA",MB_ICONERROR);
+   return false;
  }
  if(!exists(gameExe())){
    MessageBoxA(g_h,"Choose the game folder (the folder that contains the game).","GTA VI MENA",MB_ICONINFORMATION);
@@ -221,13 +221,12 @@ static void launchDirect(const string&args,bool stoppable=true){
  if(g_running&&g_proc&&stoppable){TerminateProcess(g_proc,0);CloseHandle(g_proc);g_proc=NULL;g_running=false;g_runStart=0;hideOverlay();toast("Game stopped");return;}
  if(!ensurePaths())return;
  bool integrated=integratedEngine();
- auto setenvIf=[&](const char*k,const string&sub){string p=runtimeWorkDir()+"\\"+sub;if(!exists(p))p=g_runtimeDir+"\\"+sub;if(exists(p))SetEnvironmentVariableA(k,p.c_str());};
+ auto setenvIf=[&](const char*k,const string&sub){string p=runtimeWorkDir()+"\\"+sub;if(exists(p))SetEnvironmentVariableA(k,p.c_str());};
  setenvIf("LARP_DLSS_PATH","dlss");setenvIf("LARP_STREAMLINE_DIR","streamline");setenvIf("LARP_FSR_PATH","fsr");
  SetEnvironmentVariableA("LARP_RESOLUTION","1920x1080");
  // Save is always preserved: data dir is never changed by integration.
  if(!g_dataDir.empty())SetEnvironmentVariableA("LARP_DATA_DIR",g_dataDir.c_str());
- if(integrated){string cache=exeDir()+"\\cache";CreateDirectoryA(cache.c_str(),NULL);SetEnvironmentVariableA("LARP_CACHE_DIR",cache.c_str());}
- else if(!g_cacheDir.empty())SetEnvironmentVariableA("LARP_CACHE_DIR",g_cacheDir.c_str());
+ {string cache=exeDir()+"\\cache";CreateDirectoryA(cache.c_str(),NULL);SetEnvironmentVariableA("LARP_CACHE_DIR",cache.c_str());}
  string cmd="\""+runtimeExe()+"\" "+args;
  vector<char> buf(cmd.begin(),cmd.end());buf.push_back(0);
  string logPath=exeDir()+"\\gta-vi-mena.log";
