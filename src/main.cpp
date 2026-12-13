@@ -26,7 +26,7 @@ static int g_page=0,g_tab=0,g_cat=2,g_profile=1,g_measure=0;
 static bool g_running=false,g_searchFocus=false,g_presetsOpen=false;
 static string g_query;
 static int g_hover=-1,g_press=-1;
-static DWORD g_t0=0,g_pageT=0,g_toastT=0,g_warmT=0;
+static DWORD g_t0=0,g_pageT=0,g_toastT=0,g_warmT=0,g_runStart=0;
 static string g_toast;
 static HANDLE g_proc=NULL;
 static Image* g_banner=NULL;
@@ -207,7 +207,7 @@ static bool ensurePaths(){
  save();return true;
 }
 static void launchDirect(const string&args,bool stoppable=true){
- if(g_running&&g_proc&&stoppable){TerminateProcess(g_proc,0);CloseHandle(g_proc);g_proc=NULL;g_running=false;hideOverlay();toast("Game stopped");return;}
+ if(g_running&&g_proc&&stoppable){TerminateProcess(g_proc,0);CloseHandle(g_proc);g_proc=NULL;g_running=false;g_runStart=0;hideOverlay();toast("Game stopped");return;}
  if(!ensurePaths())return;
  auto setenvIf=[&](const char*k,const string&sub){string p=g_runtimeDir+"\\"+sub;if(exists(p))SetEnvironmentVariableA(k,p.c_str());};
  setenvIf("LARP_DLSS_PATH","dlss");setenvIf("LARP_STREAMLINE_DIR","streamline");setenvIf("LARP_FSR_PATH","fsr");
@@ -227,7 +227,7 @@ static void launchDirect(const string&args,bool stoppable=true){
  if(log!=INVALID_HANDLE_VALUE)CloseHandle(log);
  if(nul!=INVALID_HANDLE_VALUE)CloseHandle(nul);
  if(ok){
-   g_proc=pi.hProcess;CloseHandle(pi.hThread);g_running=true;toast("Launching game...");
+   g_proc=pi.hProcess;CloseHandle(pi.hThread);g_running=true;g_runStart=GetTickCount();toast("Launching game...");
  }else MessageBoxA(g_h,"Could not start the game.","GTA VI MENA",MB_ICONERROR);
 }
 static void play(){launchDirect("run \""+gameExe()+"\" --execute --console series-s");}
@@ -751,8 +751,14 @@ static void draw(HWND hwnd){
    for(size_t i=0;i<mods.size();i++){
      float x=gx+(i%2)*(gw+22),y=gy+(i/2)*240,hv2=hov(510+(int)i);
      rr(g,x,y,gw,218,26,mixc(C(10,19,32,238),C(14,27,44,242),hv2),GLINE);
-     rrGrad(g,x+26,y+26,58,58,16,CORAL,C(232,163,61),C(0,0,0,0));
-     icon(g,x+47,y+47,i==0?10:(i==1?13:(i==2?9:7)),C(6,18,12),1.15f);
+     // Distinct dark/mint icon tiles per mod card (no yellow/orange):
+     // Arabic = deep teal, Performance = deep navy-blue,
+     // Frame generation = dark indigo, Speedometer = dark emerald.
+     Color tileA[4]={C(18,59,46),C(16,42,68),C(27,35,64),C(18,53,36)};
+     Color tileB[4]={C(30,107,79),C(27,79,114),C(46,58,107),C(31,122,77)};
+     Color tileI[4]={C(168,230,184),C(143,216,232),C(184,198,255),C(124,242,176)};
+     rrGrad(g,x+26,y+26,58,58,16,tileA[i],tileB[i],mixc(tileB[i],tileI[i],0.45f));
+     icon(g,x+47,y+47,i==0?10:(i==1?13:(i==2?9:7)),tileI[i],1.15f);
      tx(g,x+26,y+108,mods[i].n,20,WT,true);
      tx(g,x+26,y+140,mods[i].d,14,ML);
      if(mods[i].detected){rr(g,x+26,y+172,96,22,7,C(40,70,55),C(0,0,0,0));tx(g,x+40,y+175,"INSTALLED",11,C(168,230,184),true);}
@@ -797,7 +803,13 @@ static void draw(HWND hwnd){
    g.DrawArc(&sp,104.0f,dockY+38,28.0f,28.0f,ang,270.0f);
  }else tri(g,104,dockY+32,26,40,C(6,18,12));
  tx(g,196,dockY+20,g_running?"RUNNING":"PLAY",34,WT,true);
- tx(g,198,dockY+66,g_running?"Click to stop":"Series S  -  Borderless 1080p",15,ML);
+ if(g_running){
+   // Elapsed play timer under RUNNING (clicking still stops the game).
+   DWORD el=g_runStart?(GetTickCount()-g_runStart)/1000:0;
+   char tb[32];snprintf(tb,sizeof(tb),"%02lu:%02lu:%02lu",
+     (unsigned long)(el/3600),(unsigned long)((el/60)%60),(unsigned long)(el%60));
+   tx(g,198,dockY+66,tb,17,C(168,230,184),true);
+ }else tx(g,198,dockY+66,"Series S  -  Borderless 1080p",15,ML);
  hit(54,(int)dockY+6,360,92,200);
  struct Chip{const char*n;const char*d;int id;};
  Chip chips[4]={{"BENCHMARK","Last 27.3 FPS",201},{"WARM UP","Shaders ready",203},
@@ -934,7 +946,7 @@ static LRESULT CALLBACK wndproc(HWND h,UINT m,WPARAM w,LPARAM l){
         sampleStats(hv);addPart(Wd-330,110,300,200);}
     }
     if(g_running&&g_proc&&WaitForSingleObject(g_proc,0)==WAIT_OBJECT_0){
-      CloseHandle(g_proc);g_proc=NULL;g_running=false;hideOverlay();toast("Game closed");full=true;}
+      CloseHandle(g_proc);g_proc=NULL;g_running=false;g_runStart=0;hideOverlay();toast("Game closed");full=true;}
     if(!g_sizing){
       if(full||g_dirty)InvalidateRect(h,NULL,FALSE);
       else if(hasPart)InvalidateRect(h,&part,FALSE);
