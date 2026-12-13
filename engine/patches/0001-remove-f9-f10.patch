@@ -1,0 +1,38 @@
+diff --git a/crates/larp-hle/src/modules/gameinput.rs b/crates/larp-hle/src/modules/gameinput.rs
+index 1267377..91983e7 100644
+--- a/crates/larp-hle/src/modules/gameinput.rs
++++ b/crates/larp-hle/src/modules/gameinput.rs
+@@ -382,10 +382,10 @@ fn with_keys(pad: PadState, keys: &PadState) -> PadState {
+ fn perf_key(mut keys: Vec<KeyState>) -> Vec<KeyState> {
+     const F9: u8 = 0x78;
+     static HELD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
++    // GTA VI MENA: F9 overlay removed (our F4 panel replaces it).
++    // The key is still swallowed so the title never sees it.
+     let held = keys.iter().any(|k| k.virtual_key == F9);
+-    if HELD.swap(held, Ordering::Relaxed) != held && held {
+-        larp_gpu::overlay::perf::toggle();
+-    }
++    let _ = HELD.swap(held, Ordering::Relaxed);
+     keys.retain(|k| k.virtual_key != F9);
+     keys
+ }
+@@ -422,8 +422,8 @@ fn record_keys(mut keys: Vec<KeyState>) -> Vec<KeyState> {
+ fn menu_input(pad: PadState, mut keys: Vec<KeyState>) -> (PadState, Vec<KeyState>) {
+     use crate::settings as menu;
+     // Virtual keys: F10, F7, the arrows, Enter, Escape, Tab, Page Up, Page Down.
+-    const KEYS: [(u8, u32); 11] = [
+-        (0x79, menu::TOGGLE),
++    // GTA VI MENA: F10 settings menu removed (launcher Tune replaces it).
++    const KEYS: [(u8, u32); 10] = [
+         (0x76, menu::FIRST_PERSON),
+         (0x26, menu::UP),
+         (0x28, menu::DOWN),
+@@ -459,7 +459,7 @@ fn menu_input(pad: PadState, mut keys: Vec<KeyState>) -> (PadState, Vec<KeyState
+     let anything = !keys.is_empty() || pad.pressed();
+     let raw_vks: Vec<u8> = keys.iter().map(|k| k.virtual_key).collect();
+     let taken = menu::input_with_keys(held, anything, &raw_vks);
+-    keys.retain(|key| key.virtual_key != 0x76);
++    keys.retain(|key| key.virtual_key != 0x76 && key.virtual_key != 0x79);
+     mnk::MENU_OPEN.store(taken, Ordering::Relaxed);
+     mnk::update_pad_cursor(pad.pressed(), !raw_vks.is_empty());
+     let holding = larp_gpu::pipeline::holding_input();
