@@ -1,4 +1,4 @@
-# GTA VI MENA V1.0.2
+# GTA VI MENA V1.0.8
 
 A modern, lightweight launcher for **GTA VI MENA** with a dark navy interface, mint-green accents, a real in-game performance panel, and a real speedometer.
 
@@ -75,6 +75,6 @@ See [BUILDING.md](BUILDING.md).
 
 ## In-app updates / التحديثات داخل التطبيق
 
-EN: The launcher checks GitHub Releases on start. If a newer version is published, an **UPDATE** button appears at the top. Clicking it downloads the release ZIP, verifies its SHA-256 when GitHub provides a digest, backs up the current exe (`GTA-VI-MENA-backup-V1.0.2.exe`), installs the new version and restarts. If no release exists yet, nothing is shown.
+EN: The launcher checks GitHub Releases on start. If a newer version is published, an **UPDATE** button appears at the top. Clicking it downloads the release ZIP, verifies its SHA-256 when GitHub provides a digest, shows a download progress bar with percentage in the interface, backs up the current exe, installs the new version and restarts. If no release exists yet, nothing is shown.
 
-AR: اللانشر كيشوف GitHub Releases ملي كيتحل. إلا كانت نسخة جديدة، كيبان زر **UPDATE** الفوق. ملي كتضغط عليه كيحمل ZIP، كيتحقق من SHA-256 إلا كان متوفر، كيدير نسخة احتياطية من الـexe الحالي، كيثبت النسخة الجديدة وكيعاود يتشغل. إلا ما كانت حتى Release، ما كيبان والو.
+AR: اللانشر كيشوف GitHub Releases ملي كيتحل. إلا كانت نسخة جديدة، كيبان زر **UPDATE** الفوق. ملي كتضغط عليه كيحمل ZIP، كيتحقق من SHA-256 إلا كان متوفر، كيبين شريط تحميل بالنسبة المئوية فالواجهة، كيدير نسخة احتياطية من الـexe الحالي، كيثبت النسخة الجديدة وكيعاود يتشغل. إلا ما كانت حتى Release، ما كيبان والو.

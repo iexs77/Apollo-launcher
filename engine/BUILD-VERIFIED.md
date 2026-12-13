@@ -26,3 +26,18 @@ runtime DLLs (GCC 13 posix variant, matching the shipped libstdc++) in
 `engine/` beside `mena-engine.exe`. Import closure verified with
 `objdump -p` on the launcher, engine, and all three DLLs: every
 non-system DLL is bundled. Launcher bumped to V1.0.7.
+
+## V1.0.8 — update progress + compiling overlay redesign (2026-12-13)
+
+- Launcher: update download/install now shows a progress bar with
+  percentage and MB in the interface (floating card on every page,
+  Updates section in Settings, percentage on the top UPDATE pill).
+  Download streams to disk (0-85%), then verify (88%), install (92-97%),
+  restart (100%). The apply script copies the whole package (launcher +
+  engine), preserving cache, data/save and settings.
+- Launcher UI elements slightly smaller overall (UI scale 0.95 -> 0.88).
+- Engine: Compiling pipelines overlay redesigned — clean modern card at
+  the bottom of the screen (not top center), F4 panel-like text
+  (GTA VI MENA / ADVANCED, big green percent, count, thin mint bar),
+  rounded corners. Patch `0002-compiling-overlay-mena.patch` updated and
+  verified to apply cleanly; engine rebuilt for Windows x64.

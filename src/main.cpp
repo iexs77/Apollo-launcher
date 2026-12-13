@@ -49,10 +49,17 @@ static float g_cpuPct=-1,g_gpuPct=-1,g_ramPct=-1,g_vramPct=-1; static double g_r
 static float g_liveFps=-1; static float g_liveMs=-1; static DWORD g_lastSample=0;
 static void sampleStats(bool heavy=true);
 static bool g_advOpen=false;
-static const int APP_VERSION=10007; // V1.0.7 (major*10000+minor*100+patch)
+static const int APP_VERSION=10008; // V1.0.8 (major*10000+minor*100+patch)
 static string appVersionStr(){return "V"+to_string(APP_VERSION/10000)+"."+to_string((APP_VERSION/100)%100)+"."+to_string(APP_VERSION%100);}
 static string g_updTag,g_updUrl,g_updSha,g_updState;
-static volatile bool g_updAvail=false,g_updBusy=false,g_updChecking=false; static string g_updStatus="Not checked yet"; static float g_panelScroll=0,g_panelMaxScroll=0;
+static volatile bool g_updAvail=false,g_updBusy=false,g_updChecking=false; static string g_updStatus="Not checked yet";
+// Update download/install progress shown in the UI (bar + percentage).
+static volatile int g_updPct=-1; static volatile long long g_updGot=0,g_updTotal=0;
+static void setUpdProgress(int pct,const string&state){
+ if(pct>=0)g_updPct=max(0,min(100,pct));
+ g_updState=state;g_updStatus=state;
+ if(g_h)InvalidateRect(g_h,NULL,FALSE);
+} static float g_panelScroll=0,g_panelMaxScroll=0;
 static float g_panelX=0,g_panelY=0,g_panelW=0,g_panelH=0;
 
 static Color C(int r,int g,int b,int a=255){return Color(a,r,g,b);}
@@ -330,29 +337,55 @@ static DWORD WINAPI updCheckThread(LPVOID){
  return 0;
 }
 static void checkUpdates(){if(g_updChecking||g_updBusy)return;CreateThread(NULL,0,updCheckThread,NULL,0,NULL);}
+// Streams the update zip to disk, reporting real download progress.
+// Download maps to 0..85% of the bar; verify/install take the rest.
+static bool downloadUpdate(const string&url,const string&path){
+ HINTERNET net=InternetOpenA("GTA-VI-MENA-Updater",INTERNET_OPEN_TYPE_PRECONFIG,NULL,NULL,0);
+ if(!net)return false;
+ string headers="Accept: application/octet-stream\r\nUser-Agent: GTA-VI-MENA\r\n";
+ HINTERNET req=InternetOpenUrlA(net,url.c_str(),headers.c_str(),(DWORD)headers.size(),
+   INTERNET_FLAG_RELOAD|INTERNET_FLAG_NO_CACHE_WRITE|INTERNET_FLAG_SECURE,0);
+ if(!req){InternetCloseHandle(net);return false;}
+ DWORD code=0,sz=sizeof(code);
+ HttpQueryInfoA(req,HTTP_QUERY_STATUS_CODE|HTTP_QUERY_FLAG_NUMBER,&code,&sz,NULL);
+ DWORD total=0;sz=sizeof(total);
+ HttpQueryInfoA(req,HTTP_QUERY_CONTENT_LENGTH|HTTP_QUERY_FLAG_NUMBER,&total,&sz,NULL);
+ if(code!=200){InternetCloseHandle(req);InternetCloseHandle(net);return false;}
+ HANDLE fh=CreateFileA(path.c_str(),GENERIC_WRITE,0,NULL,CREATE_ALWAYS,FILE_ATTRIBUTE_NORMAL,NULL);
+ if(fh==INVALID_HANDLE_VALUE){InternetCloseHandle(req);InternetCloseHandle(net);return false;}
+ g_updGot=0;g_updTotal=total;
+ char buf[65536];DWORD rd=0;bool ok=true;int lastPct=-1;
+ while(InternetReadFile(req,buf,sizeof(buf),&rd)){
+   if(rd==0)break;
+   DWORD wr=0;
+   if(!WriteFile(fh,buf,rd,&wr,NULL)||wr!=rd){ok=false;break;}
+   g_updGot+=rd;
+   int pct=total?(int)(g_updGot*85/(long long)total):0;
+   if(pct!=lastPct){lastPct=pct;setUpdProgress(pct,"Downloading update...");}
+ }
+ CloseHandle(fh);InternetCloseHandle(req);InternetCloseHandle(net);
+ if(ok&&total&&g_updGot<(long long)total)ok=false;
+ if(ok&&g_updGot<1000)ok=false;
+ return ok;
+}
 static DWORD WINAPI updInstallThread(LPVOID){
- g_updBusy=true;g_updState="Downloading update...";
- if(g_h)InvalidateRect(g_h,NULL,FALSE);
+ g_updBusy=true;g_updGot=0;g_updTotal=0;setUpdProgress(0,"Downloading update...");
  string dir=exeDir()+"\\update";
  CreateDirectoryA(dir.c_str(),NULL);
  string zip=dir+"\\GTA-VI-MENA-"+g_updTag+".zip";
- int status=0;string data=httpGet(g_updUrl,status);
- bool ok=(status==200&&data.size()>1000);
- if(ok){
-   HANDLE fh=CreateFileA(zip.c_str(),GENERIC_WRITE,0,NULL,CREATE_ALWAYS,FILE_ATTRIBUTE_NORMAL,NULL);
-   if(fh==INVALID_HANDLE_VALUE)ok=false;
-   else{DWORD wr=0;ok=WriteFile(fh,data.data(),(DWORD)data.size(),&wr,NULL)&&wr==data.size();CloseHandle(fh);}
- }
+ bool ok=downloadUpdate(g_updUrl,zip);
+ if(ok)setUpdProgress(88,"Verifying update...");
  if(ok&&!g_updSha.empty()){
    string got=sha256File(zip);
    string want=g_updSha;for(auto&c:want)c=tolower((unsigned char)c);
    if(got!=want)ok=false;
  }
  if(!ok){
-   g_updBusy=false;g_updState="Update failed - try again";
+   g_updBusy=false;g_updPct=-1;g_updState="Update failed - try again";
    if(g_h)InvalidateRect(g_h,NULL,FALSE);
    return 0;
  }
+ setUpdProgress(92,"Installing update...");
  // Safe install: backup current exe, extract zip to update\extracted,
  // then a small batch swaps the exe after this process exits and restarts it.
  string exe;{char p[MAX_PATH];GetModuleFileNameA(NULL,p,MAX_PATH);exe=p;}
@@ -364,7 +397,7 @@ static DWORD WINAPI updInstallThread(LPVOID){
  STARTUPINFOA si{};si.cb=sizeof(si);si.dwFlags=STARTF_USESHOWWINDOW;si.wShowWindow=SW_HIDE;
  PROCESS_INFORMATION pi{};vector<char> cb(cmd.begin(),cmd.end());cb.push_back(0);
  if(!CreateProcessA(NULL,cb.data(),NULL,NULL,FALSE,CREATE_NO_WINDOW,NULL,NULL,&si,&pi)){
-   g_updBusy=false;g_updState="Update failed - extract";return 0;
+   g_updBusy=false;g_updPct=-1;g_updState="Update failed - extract";return 0;
  }
  WaitForSingleObject(pi.hProcess,120000);
  DWORD ec=1;GetExitCodeProcess(pi.hProcess,&ec);
@@ -381,18 +414,20 @@ static DWORD WINAPI updInstallThread(LPVOID){
      }}while(FindNextFileA(fh,&fd));
      FindClose(fh);
    }
-   if(!found){g_updBusy=false;g_updState="Update failed - no exe in zip";
+   if(!found){g_updBusy=false;g_updPct=-1;g_updState="Update failed - no exe in zip";
      if(g_h)InvalidateRect(g_h,NULL,FALSE);return 0;}
  }
+ setUpdProgress(97,"Installing update...");
  string bat=dir+"\\apply-update.bat";
+ string srcRoot=newExe.substr(0,newExe.find_last_of("\\/"));
  string script="@echo off\r\n"
    "timeout /t 2 /nobreak >nul\r\n"
-   "copy /Y \""+newExe+"\" \""+exe+"\" >nul\r\n"
-   "if exist \""+ext+"\\mena_speed.luau\" copy /Y \""+ext+"\\mena_speed.luau\" \""+exeDir()+"\\mena_speed.luau\" >nul\r\n"
+   "xcopy /E /Y /Q \""+srcRoot+"\\*\" \""+exeDir()+"\\\" >nul\r\n"
    "start \"\" \""+exe+"\"\r\n";
  HANDLE bh=CreateFileA(bat.c_str(),GENERIC_WRITE,0,NULL,CREATE_ALWAYS,FILE_ATTRIBUTE_NORMAL,NULL);
- if(bh==INVALID_HANDLE_VALUE){g_updBusy=false;g_updState="Update failed";return 0;}
+ if(bh==INVALID_HANDLE_VALUE){g_updBusy=false;g_updPct=-1;g_updState="Update failed";return 0;}
  DWORD wr=0;WriteFile(bh,script.data(),(DWORD)script.size(),&wr,NULL);CloseHandle(bh);
+ setUpdProgress(100,"Restarting...");
  ShellExecuteA(NULL,"open",bat.c_str(),NULL,dir.c_str(),SW_HIDE);
  if(g_h)PostMessageA(g_h,WM_CLOSE,0,0);
  return 0;
@@ -406,7 +441,7 @@ static void play(){launchDirect("run \""+gameExe()+"\" --execute --console serie
 static void warmup(){g_warmT=GetTickCount();launchDirect("prepare-shaders \""+g_gameDir+"\" --pipelines",false);toast("Warming up shaders...");}
 
 // ---------- drawing ----------
-const float UI_SCALE=0.95f;
+const float UI_SCALE=0.88f; // slightly smaller UI elements overall
 struct Hit{int x,y,w,h,id;}; static vector<Hit> g_hits;
 static void hit(int x,int y,int w,int h,int id){if(!g_partialPaint)g_hits.push_back({x,y,w,h,id});}
 static void rpath(GraphicsPath&p,float x,float y,float w,float h,float r){
@@ -721,7 +756,7 @@ static void draw(HWND hwnd){
  if(g_updAvail){
    float uw=250;float ux=W-290-uw-16;
    rr(g,ux,navY,uw,56,28,CORAL,C(0,0,0,0));
-   string ul=g_updBusy?g_updState:("UPDATE  "+g_updTag);
+   string ul=g_updBusy?("UPDATING  "+to_string(max(0,(int)g_updPct))+"%"):("UPDATE  "+g_updTag);
    tx(g,ux+(uw-tw(g,ul,15,true))/2,navY+18,ul,15,C(6,18,12),true);
    hit((int)ux,(int)navY,(int)uw,56,600);
  }
@@ -982,9 +1017,19 @@ static void draw(HWND hwnd){
    tx(g,sx+24,uy+16,"Updates",18,WT,true);
    char vb[64];sprintf(vb,"Current version  %s",appVersionStr().c_str());
    tx(g,sx+24,uy+46,vb,13.5f,ML);
-   tx(g,sx+300,uy+30,g_updChecking?"Checking...":g_updStatus,14.5f,g_updAvail?C(168,230,184):ML,true);
-   if(g_updAvail&&!g_updBusy)btn(g,sx+sw2-424,uy+19,180,48,"Install update",600,-1,true);
-   btn(g,sx+sw2-232,uy+19,208,48,g_updChecking?"Checking...":"Check for updates",601,1,!g_updChecking);
+   if(g_updBusy){
+     char pb[128];
+     if(g_updTotal>0)snprintf(pb,sizeof(pb),"%s  %d%%   %.1f / %.1f MB",g_updState.c_str(),max(0,(int)g_updPct),g_updGot/1048576.0,g_updTotal/1048576.0);
+     else snprintf(pb,sizeof(pb),"%s  %d%%",g_updState.c_str(),max(0,(int)g_updPct));
+     tx(g,sx+300,uy+14,pb,14.5f,C(168,230,184),true);
+     float bw=sw2-324;
+     rr(g,sx+300,uy+46,bw,10,5,C(255,255,255,22),C(0,0,0,0));
+     if(g_updPct>0)rr(g,sx+300,uy+46,bw*max(0,min(100,(int)g_updPct))/100.0f,10,5,C(168,230,184),C(0,0,0,0));
+   }else{
+     tx(g,sx+300,uy+30,g_updChecking?"Checking...":g_updStatus,14.5f,g_updAvail?C(168,230,184):ML,true);
+     if(g_updAvail)btn(g,sx+sw2-424,uy+19,180,48,"Install update",600,-1,true);
+     btn(g,sx+sw2-232,uy+19,208,48,g_updChecking?"Checking...":"Check for updates",601,1,!g_updChecking);
+   }
  }
  // bottom dock: big circular PLAY + action chips
  rr(g,44,dockY,W-88,104,34,C(10,19,32,228),GLINE);
@@ -1022,12 +1067,28 @@ static void draw(HWND hwnd){
    tx(g,x+20,dockY+58,chips[i].d,13.5f,ML);
    hit((int)x,(int)dockY+24,(int)chipW,56,chips[i].id);
  }
+ // Update progress card: visible on every page while downloading/installing.
+ if(g_updBusy){
+   float uw2=600,ux2=(W-uw2)/2,uy2=dockY-96;
+   shadow(g,ux2,uy2,uw2,82,22);
+   rr(g,ux2,uy2,uw2,82,22,C(10,19,32,246),GLINE);
+   tx(g,ux2+24,uy2+14,"Updating GTA VI MENA  "+g_updTag,16,WT,true);
+   string pcts=to_string(max(0,(int)g_updPct))+"%";
+   tx(g,ux2+uw2-24-tw(g,pcts,22,true),uy2+10,pcts,22,C(168,230,184),true);
+   float bw2=uw2-48;
+   rr(g,ux2+24,uy2+46,bw2,10,5,C(255,255,255,22),C(0,0,0,0));
+   if(g_updPct>0)rr(g,ux2+24,uy2+46,bw2*max(0,min(100,(int)g_updPct))/100.0f,10,5,C(168,230,184),C(0,0,0,0));
+   char mb[128];
+   if(g_updTotal>0)snprintf(mb,sizeof(mb),"%s   %.1f / %.1f MB",g_updState.c_str(),g_updGot/1048576.0,g_updTotal/1048576.0);
+   else snprintf(mb,sizeof(mb),"%s",g_updState.c_str());
+   tx(g,ux2+24,uy2+62,mb,12.5f,ML);
+ }
  // toast
  if(g_toastT&&GetTickCount()-g_toastT<3400){
    float t=(GetTickCount()-g_toastT)/3400.0f;
    float a=t<0.12f?ease(t/0.12f):(t>0.8f?1-(t-0.8f)/0.2f:1);
    float twd=tw(g,g_toast,14.5f,true)+64;
-   float txp=W-twd-28,typ=dockY-70+(1-a)*24;
+   float txp=W-twd-28,typ=(g_updBusy?dockY-166:dockY-70)+(1-a)*24;
    rr(g,txp,typ,twd,48,14,C(10,19,32,(int)(245*a)),C(255,255,255,(int)(70*a)));
    icon(g,txp+18,typ+16,15,TEAL);
    tx(g,txp+44,typ+14,g_toast,14.5f,C(255,255,255,(int)(255*a)),true);

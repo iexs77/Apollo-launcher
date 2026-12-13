@@ -1,8 +1,39 @@
 diff --git a/crates/larp-gpu/src/overlay.rs b/crates/larp-gpu/src/overlay.rs
-index 9e8df02..4200a41 100644
+index 9e8df02..ae24fda 100644
 --- a/crates/larp-gpu/src/overlay.rs
 +++ b/crates/larp-gpu/src/overlay.rs
-@@ -231,10 +231,9 @@ impl Look {
+@@ -174,7 +174,7 @@ pub fn panel_scale() -> u32 {
+     PANEL_PERCENT.load(Ordering::Relaxed)
+ }
+ 
+-/// Shows `panel` in the middle of the top from the next present on, in
++/// Shows `panel` in the middle of the bottom from the next present on, in
+ /// place of the one shown there.
+ pub(crate) fn show_at_top(panel: Panel) {
+     put(Place::Top, panel);
+@@ -212,17 +212,19 @@ struct Look {
+     row: u32,
+     /// A line around the panel.
+     border: bool,
++    /// Corner radius before scaling (0 = square), like the F4 panel card.
++    radius: u32,
+ }
+ 
+ impl Look {
+     /// The settings menu's, at a whole scale.
+     fn menu(scale: u32) -> Look {
+-        Look { scale: scale as f32, margin: MARGIN, row: ROW_H, border: true }
++        Look { scale: scale as f32, margin: MARGIN, row: ROW_H, border: true, radius: 0 }
+     }
+ 
+     /// The corner and top banner panels: closer set, with a crisp launcher card border.
+     fn corner(scale: f32) -> Look {
+-        Look { scale, margin: 12, row: 22, border: true }
++        Look { scale, margin: 14, row: 22, border: true, radius: 16 }
+     }
+ 
+     /// A length before scaling, in the picture's pixels.
+@@ -231,10 +233,9 @@ impl Look {
      }
  }
  
@@ -16,7 +47,7 @@ index 9e8df02..4200a41 100644
  #[derive(Debug, Clone, Copy, PartialEq, Eq)]
  struct OverlayPalette {
      bg: [u8; 3],
-@@ -268,6 +267,23 @@ fn parse_hex_rgb(value: &str) -> Option<[u8; 3]> {
+@@ -268,6 +269,23 @@ fn parse_hex_rgb(value: &str) -> Option<[u8; 3]> {
  }
  
  impl OverlayPalette {
@@ -40,7 +71,7 @@ index 9e8df02..4200a41 100644
      const EMBER: Self = Self {
          bg: [0x0c, 0x0b, 0x0a],
          bg_elevated: [0x14, 0x12, 0x10],
-@@ -366,6 +382,7 @@ impl OverlayPalette {
+@@ -366,6 +384,7 @@ impl OverlayPalette {
  
      fn from_preset(name: &str) -> Option<Self> {
          match name.trim().to_ascii_lowercase().as_str() {
@@ -48,7 +79,7 @@ index 9e8df02..4200a41 100644
              "ember" => Some(Self::EMBER),
              "obsidian" => Some(Self::OBSIDIAN),
              "paper" => Some(Self::PAPER),
-@@ -377,7 +394,7 @@ impl OverlayPalette {
+@@ -377,7 +396,7 @@ impl OverlayPalette {
      }
  
      fn parse(spec: &str) -> Self {
@@ -57,7 +88,7 @@ index 9e8df02..4200a41 100644
          for part in spec.split(';').map(str::trim).filter(|s| !s.is_empty()) {
              if let Some((key, val)) = part.split_once('=') {
                  if key.eq_ignore_ascii_case("preset") {
-@@ -426,7 +443,7 @@ fn palette() -> &'static OverlayPalette {
+@@ -426,7 +445,7 @@ fn palette() -> &'static OverlayPalette {
              .ok()
              .filter(|s| !s.trim().is_empty())
              .map(|s| OverlayPalette::parse(&s))
@@ -66,18 +97,56 @@ index 9e8df02..4200a41 100644
      })
  }
  
+@@ -694,6 +713,27 @@ fn raster(panel: &Panel, look: Look) -> Picture {
+             }
+         }
+     }
++    // Rounded corners like the F4 panel card: pixels outside the corner
++    // arc become the darkest background, with an anti-aliased border arc.
++    if look.radius > 0 {
++        let r = px(look.radius).min(width / 2).min(height / 2) as f32;
++        if r >= 2.0 {
++            let outside = blend(p.bg, [0, 0, 0], 0.55);
++            for y in 0..height {
++                for x in 0..width {
++                    let cx = if (x as f32) < r { r } else if (x as f32) > width as f32 - r { width as f32 - r } else { x as f32 + 0.5 };
++                    let cy = if (y as f32) < r { r } else if (y as f32) > height as f32 - r { height as f32 - r } else { y as f32 + 0.5 };
++                    let d = ((x as f32 + 0.5 - cx).powi(2) + (y as f32 + 0.5 - cy).powi(2)).sqrt();
++                    let at = (y * width + x) as usize;
++                    if d > r + 0.5 {
++                        pixels[at] = outside;
++                    } else if d > r - 1.5 {
++                        pixels[at] = blend(p.border_strong, outside, ((d - (r - 1.5)) / 2.0).clamp(0.0, 1.0));
++                    }
++                }
++            }
++        }
++    }
+     Picture {
+         width,
+         height,
+@@ -1015,7 +1055,7 @@ mod copy {
+         let (x, y) = match place {
+             Place::Middle => ((width - f.Width) / 2, (height - f.Height) / 2),
+             Place::Corner => (inset, inset),
+-            Place::Top => ((width - f.Width) / 2, inset),
++            Place::Top => ((width - f.Width) / 2, height - f.Height - inset), // GTA VI MENA: compiling banner at the bottom
+         };
+         let from = D3D12_TEXTURE_COPY_LOCATION {
+             // SAFETY: a borrowed pointer the location never releases.
 diff --git a/crates/larp-gpu/src/pipeline/make.rs b/crates/larp-gpu/src/pipeline/make.rs
-index 11e0c85..d0ba0b2 100644
+index d469d53..171d3b4 100644
 --- a/crates/larp-gpu/src/pipeline/make.rs
 +++ b/crates/larp-gpu/src/pipeline/make.rs
-@@ -1634,26 +1634,44 @@ fn progress() {
+@@ -1634,24 +1634,37 @@ fn progress() {
      }
  }
  
 -/// The progress panel: the count, and a bar under it.
-+/// The progress panel, in the GTA VI MENA F4 panel design: dark navy
-+/// card, "GTA VI MENA / ADVANCED" header, big green percent, mint
-+/// progress bar, and the pipeline count. No orange bar.
++/// The progress panel: a clean, modern card at the bottom of the screen
++/// in the GTA VI MENA F4 panel design — dark navy, rounded corners,
++/// "GTA VI MENA / ADVANCED" header, big green percent, the pipeline
++/// count, and a thin mint progress bar. No orange bar.
  fn progress_panel(made: u64, of: u64) -> crate::overlay::Panel {
      use crate::overlay::{Band, Panel, Row, Span, Tone};
      const COLUMNS: u16 = 40;
@@ -93,7 +162,6 @@ index 11e0c85..d0ba0b2 100644
 +                band: Band::Title,
                  spans: vec![
 -                    Span { column: 0, text: "Compiling pipelines".into(), tone: Tone::Text },
--                    Span { column: COLUMNS - count.len() as u16, text: count, tone: Tone::Value },
 +                    Span { column: 0, text: "GTA VI MENA".into(), tone: Tone::Heading },
 +                    Span { column: COLUMNS - 8, text: "ADVANCED".into(), tone: Tone::Dim },
 +                ],
@@ -103,20 +171,12 @@ index 11e0c85..d0ba0b2 100644
 +                spans: vec![
 +                    Span { column: 0, text: pct_text, tone: Tone::Rgb([0x78, 0xdc, 0x96]) },
 +                    Span { column: 12, text: "COMPILING PIPELINES".into(), tone: Tone::Dim },
+                     Span { column: COLUMNS - count.len() as u16, text: count, tone: Tone::Value },
                  ],
              },
              Row {
 -                band: Band::Meter { parts: vec![(filled, crate::overlay::accent_rgb())], mark: None, thick: 4 },
-+                band: Band::Meter { parts: vec![(filled, [0x60, 0xec, 0xac])], mark: None, thick: 6 },
++                band: Band::Meter { parts: vec![(filled, [0x60, 0xec, 0xac])], mark: None, thick: 5 },
                  spans: Vec::new(),
              },
-+            Row {
-+                band: Band::Plain,
-+                spans: vec![
-+                    Span { column: 0, text: "PIPELINES".into(), tone: Tone::Dim },
-+                    Span { column: COLUMNS - count.len() as u16, text: count, tone: Tone::Value },
-+                ],
-+            },
          ],
-     }
- }
