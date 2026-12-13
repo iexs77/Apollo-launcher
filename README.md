@@ -1,4 +1,4 @@
-# GTA VI MENA V1.0.8
+# GTA VI MENA V1.0.10
 
 A modern, lightweight launcher for **GTA VI MENA** with a dark navy interface, mint-green accents, a real in-game performance panel, and a real speedometer.
 

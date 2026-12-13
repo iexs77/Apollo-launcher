@@ -63,3 +63,15 @@ though compilation was progressing.
 - Launcher updates are announcement-only now: no in-app download or
   install. A "New update available" card/pill opens the GitHub
   release page; the user downloads it himself.
+
+## V1.0.10 — compiling overlay tweaks (2026-12-13)
+
+- Engine overlay: removed the green accent stripe across the top of the
+  Compiling pipelines card (rounded corner panels only; plain menu keeps
+  its stripe), and the compiling banner is drawn at 85% scale — slightly
+  smaller. F4 panel / F5 speedometer unchanged.
+- Patch `0002-compiling-overlay-mena.patch` regenerated from the full
+  overlay diff (includes the V1.0.9 text-overlap fix) and verified to
+  apply cleanly to the pristine source.
+- Launcher bumped to V1.0.10. Built locally, delivered as zip first;
+  GitHub push held until everything is finished.

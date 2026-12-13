@@ -21,3 +21,7 @@ Phase 2 of `docs/INTEGRATION_PLAN.md`.
 - Launcher: PLAY prefers `engine\mena-engine.exe` beside itself and
   falls back to the external runtime. Save data dir is never changed;
   integrated mode uses a fresh `cache\` beside the launcher.
+- `patches/0003-no-not-responding-ghosting.patch` — disables Windows
+  "not responding" ghosting during first-run shader compilation.
+- Updates are announcement-only: the launcher checks GitHub Releases
+  and links to the release page; it does not download/install itself.
