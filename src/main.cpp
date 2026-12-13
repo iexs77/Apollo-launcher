@@ -49,7 +49,7 @@ static float g_cpuPct=-1,g_gpuPct=-1,g_ramPct=-1,g_vramPct=-1; static double g_r
 static float g_liveFps=-1; static float g_liveMs=-1; static DWORD g_lastSample=0;
 static void sampleStats(bool heavy=true);
 static bool g_advOpen=false;
-static const int APP_VERSION=17;
+static const int APP_VERSION=18;
 static string g_updTag,g_updUrl,g_updSha,g_updState;
 static volatile bool g_updAvail=false,g_updBusy=false; static float g_panelScroll=0,g_panelMaxScroll=0;
 static float g_panelX=0,g_panelY=0,g_panelW=0,g_panelH=0;
@@ -287,7 +287,7 @@ static string sha256File(const string&path){
 }
 static DWORD WINAPI updCheckThread(LPVOID){
  int status=0;
- string j=httpGet("https://api.github.com/repos/lgabrisx/GTA-VI-MENA/releases/latest",status);
+ string j=httpGet("https://api.github.com/repos/iexs77/GTA-VI-MENA/releases/latest",status);
  if(status==200&&!j.empty()){
    string tag=jsonStr(j,"tag_name");
    if(tagVersion(tag)>APP_VERSION){
@@ -968,10 +968,9 @@ static void draw(HWND hwnd){
    if(el<12000){ // launching: spinner only until game is up
      Pen sp(C(6,18,12),3.2f);float ang=(GetTickCount()/3)%360;
      g.DrawArc(&sp,104.0f,dockY+38,28.0f,28.0f,ang,270.0f);
-   }else{ // game confirmed running: static check, no spinning
-     Pen ck(C(6,18,12),5.0f);ck.SetStartCap(LineCapRound);ck.SetEndCap(LineCapRound);
-     g.DrawLine(&ck,100.0f,dockY+52,112.0f,dockY+64);
-     g.DrawLine(&ck,112.0f,dockY+64,138.0f,dockY+38);
+   }else{ // game confirmed running: Stop square icon, no spinning
+     SolidBrush stop(C(6,18,12));
+     g.FillRectangle(&stop,104.0f,dockY+38,28.0f,28.0f);
    }
  }else tri(g,104,dockY+32,26,40,C(6,18,12));
  tx(g,196,dockY+20,g_running?"RUNNING":"PLAY",34,WT,true);

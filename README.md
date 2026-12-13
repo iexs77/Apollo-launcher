@@ -2,8 +2,6 @@
 
 A modern, lightweight launcher for **GTA VI MENA** with a dark navy interface, mint-green accents, a real in-game performance panel, and a real speedometer.
 
-![GTA VI MENA preview](docs/preview.svg)
-
 ## Highlights
 
 | | | |
