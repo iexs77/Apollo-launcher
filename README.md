@@ -72,3 +72,9 @@ See [BUILDING.md](BUILDING.md).
 5. داخل اللعبة (Borderless) ضغط **F4** للبانيل و**F5** لعداد السرعة.
 
 > على رجليك العداد كيبين `--` حيت ما كايناش سرعة مركبة. ما كاينين حتى أرقام مزورة.
+
+## In-app updates / التحديثات داخل التطبيق
+
+EN: The launcher checks GitHub Releases on start. If a newer version is published, an **UPDATE** button appears at the top. Clicking it downloads the release ZIP, verifies its SHA-256 when GitHub provides a digest, backs up the current exe (`GTA-VI-MENA-backup-v17.exe`), installs the new version and restarts. If no release exists yet, nothing is shown.
+
+AR: اللانشر كيشوف GitHub Releases ملي كيتحل. إلا كانت نسخة جديدة، كيبان زر **UPDATE** الفوق. ملي كتضغط عليه كيحمل ZIP، كيتحقق من SHA-256 إلا كان متوفر، كيدير نسخة احتياطية من الـexe الحالي، كيثبت النسخة الجديدة وكيعاود يتشغل. إلا ما كانت حتى Release، ما كيبان والو.

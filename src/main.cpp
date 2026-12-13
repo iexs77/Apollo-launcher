@@ -10,6 +10,8 @@
 #include <psapi.h>
 #include <gdiplus.h>
 #include <dwmapi.h>
+#include <wininet.h>
+#include <bcrypt.h>
 #include <string>
 #include <vector>
 #include <map>
@@ -46,7 +48,10 @@ static int g_spPosX=-99999,g_spPosY=-99999; static float g_spScale=1.0f; static 
 static float g_cpuPct=-1,g_gpuPct=-1,g_ramPct=-1,g_vramPct=-1; static double g_ramGB=0,g_ramTot=0,g_vramGB=0,g_vramTot=0;
 static float g_liveFps=-1; static float g_liveMs=-1; static DWORD g_lastSample=0;
 static void sampleStats(bool heavy=true);
-static bool g_advOpen=false; static float g_panelScroll=0,g_panelMaxScroll=0;
+static bool g_advOpen=false;
+static const int APP_VERSION=17;
+static string g_updTag,g_updUrl,g_updSha,g_updState;
+static volatile bool g_updAvail=false,g_updBusy=false; static float g_panelScroll=0,g_panelMaxScroll=0;
 static float g_panelX=0,g_panelY=0,g_panelW=0,g_panelH=0;
 
 static Color C(int r,int g,int b,int a=255){return Color(a,r,g,b);}
@@ -229,6 +234,159 @@ static void launchDirect(const string&args,bool stoppable=true){
  if(ok){
    g_proc=pi.hProcess;CloseHandle(pi.hThread);g_running=true;g_runStart=GetTickCount();toast("Launching game...");
  }else MessageBoxA(g_h,"Could not start the game.","GTA VI MENA",MB_ICONERROR);
+}
+
+// ---------- in-app updater (GitHub Releases) ----------
+static string httpGet(const string&url,int&status){
+ status=0;string out;
+ HINTERNET net=InternetOpenA("GTA-VI-MENA-Updater",INTERNET_OPEN_TYPE_PRECONFIG,NULL,NULL,0);
+ if(!net)return out;
+ string headers="Accept: application/vnd.github+json\r\nUser-Agent: GTA-VI-MENA\r\n";
+ HINTERNET req=InternetOpenUrlA(net,url.c_str(),headers.c_str(),(DWORD)headers.size(),
+   INTERNET_FLAG_RELOAD|INTERNET_FLAG_NO_CACHE_WRITE|INTERNET_FLAG_SECURE,0);
+ if(req){
+   DWORD code=0,sz=sizeof(code);
+   HttpQueryInfoA(req,HTTP_QUERY_STATUS_CODE|HTTP_QUERY_FLAG_NUMBER,&code,&sz,NULL);
+   status=(int)code;
+   char buf[16384];DWORD rd=0;
+   while(InternetReadFile(req,buf,sizeof(buf),&rd)&&rd){out.append(buf,rd);if(out.size()>8*1024*1024)break;}
+   InternetCloseHandle(req);
+ }
+ InternetCloseHandle(net);return out;
+}
+static string jsonStr(const string&j,const string&key,size_t from=0){
+ string pat="\""+key+"\"";size_t i=j.find(pat,from);if(i==string::npos)return "";
+ i=j.find(':',i+pat.size());if(i==string::npos)return "";
+ i=j.find('"',i);if(i==string::npos)return "";
+ string v;for(size_t k=i+1;k<j.size();k++){char c=j[k];
+   if(c=='\\'&&k+1<j.size()){char n=j[++k];v+=(n=='/'?'/':n);}
+   else if(c=='"')break;else v+=c;}
+ return v;
+}
+static int tagVersion(string t){
+ int v=0;bool any=false;
+ for(char c:t){if(c>='0'&&c<='9'){v=v*10+(c-'0');any=true;}else if(any)break;}
+ return any?v:0;
+}
+static string sha256File(const string&path){
+ HANDLE fh=CreateFileA(path.c_str(),GENERIC_READ,FILE_SHARE_READ,NULL,OPEN_EXISTING,0,NULL);
+ if(fh==INVALID_HANDLE_VALUE)return "";
+ BCRYPT_ALG_HANDLE alg=NULL;BCRYPT_HASH_HANDLE hash=NULL;
+ if(BCryptOpenAlgorithmProvider(&alg,BCRYPT_SHA256_ALGORITHM,NULL,0)!=0){CloseHandle(fh);return "";}
+ DWORD objLen=0,cb=0;
+ BCryptGetProperty(alg,BCRYPT_OBJECT_LENGTH,(PUCHAR)&objLen,sizeof(objLen),&cb,0);
+ vector<BYTE> obj(objLen);
+ if(BCryptCreateHash(alg,&hash,obj.data(),objLen,NULL,0,0)!=0){BCryptCloseAlgorithmProvider(alg,0);CloseHandle(fh);return "";}
+ BYTE buf[65536];DWORD rd=0;
+ while(ReadFile(fh,buf,sizeof(buf),&rd,NULL)&&rd)BCryptHashData(hash,buf,rd,0);
+ CloseHandle(fh);
+ BYTE dig[32];BCryptFinishHash(hash,dig,32,0);
+ BCryptDestroyHash(hash);BCryptCloseAlgorithmProvider(alg,0);
+ char hex[65];for(int i=0;i<32;i++)sprintf(hex+i*2,"%02x",dig[i]);hex[64]=0;
+ return hex;
+}
+static DWORD WINAPI updCheckThread(LPVOID){
+ int status=0;
+ string j=httpGet("https://api.github.com/repos/lgabrisx/GTA-VI-MENA/releases/latest",status);
+ if(status==200&&!j.empty()){
+   string tag=jsonStr(j,"tag_name");
+   if(tagVersion(tag)>APP_VERSION){
+     // find first .zip asset browser_download_url; optional digest "sha256:..."
+     size_t pos=0;string url,digest;
+     while(true){
+       size_t a=j.find("\"browser_download_url\"",pos);if(a==string::npos)break;
+       string u=jsonStr(j,"browser_download_url",a);
+       if(u.size()>4&&u.substr(u.size()-4)==".zip"){
+         url=u;
+         size_t assetStart=j.rfind("\"url\"",a);
+         digest=jsonStr(j,"digest",assetStart==string::npos?a:assetStart);
+         break;
+       }
+       pos=a+10;
+     }
+     if(!url.empty()){
+       g_updTag=tag;g_updUrl=url;
+       if(digest.rfind("sha256:",0)==0)g_updSha=digest.substr(7);
+       g_updAvail=true;g_updState="Update "+tag+" available";
+       if(g_h)InvalidateRect(g_h,NULL,FALSE);
+     }
+   }
+ }
+ // 404 = no release yet: stay silent, no update button
+ return 0;
+}
+static void checkUpdates(){CreateThread(NULL,0,updCheckThread,NULL,0,NULL);}
+static DWORD WINAPI updInstallThread(LPVOID){
+ g_updBusy=true;g_updState="Downloading update...";
+ if(g_h)InvalidateRect(g_h,NULL,FALSE);
+ string dir=exeDir()+"\\update";
+ CreateDirectoryA(dir.c_str(),NULL);
+ string zip=dir+"\\GTA-VI-MENA-"+g_updTag+".zip";
+ int status=0;string data=httpGet(g_updUrl,status);
+ bool ok=(status==200&&data.size()>1000);
+ if(ok){
+   HANDLE fh=CreateFileA(zip.c_str(),GENERIC_WRITE,0,NULL,CREATE_ALWAYS,FILE_ATTRIBUTE_NORMAL,NULL);
+   if(fh==INVALID_HANDLE_VALUE)ok=false;
+   else{DWORD wr=0;ok=WriteFile(fh,data.data(),(DWORD)data.size(),&wr,NULL)&&wr==data.size();CloseHandle(fh);}
+ }
+ if(ok&&!g_updSha.empty()){
+   string got=sha256File(zip);
+   string want=g_updSha;for(auto&c:want)c=tolower((unsigned char)c);
+   if(got!=want)ok=false;
+ }
+ if(!ok){
+   g_updBusy=false;g_updState="Update failed - try again";
+   if(g_h)InvalidateRect(g_h,NULL,FALSE);
+   return 0;
+ }
+ // Safe install: backup current exe, extract zip to update\extracted,
+ // then a small batch swaps the exe after this process exits and restarts it.
+ string exe;{char p[MAX_PATH];GetModuleFileNameA(NULL,p,MAX_PATH);exe=p;}
+ string backup=exeDir()+"\\GTA-VI-MENA-backup-v"+to_string(APP_VERSION)+".exe";
+ CopyFileA(exe.c_str(),backup.c_str(),FALSE);
+ string ext=dir+"\\extracted";
+ string ps="Expand-Archive -LiteralPath '"+zip+"' -DestinationPath '"+ext+"' -Force";
+ string cmd="powershell -NoProfile -ExecutionPolicy Bypass -Command \""+ps+"\"";
+ STARTUPINFOA si{};si.cb=sizeof(si);si.dwFlags=STARTF_USESHOWWINDOW;si.wShowWindow=SW_HIDE;
+ PROCESS_INFORMATION pi{};vector<char> cb(cmd.begin(),cmd.end());cb.push_back(0);
+ if(!CreateProcessA(NULL,cb.data(),NULL,NULL,FALSE,CREATE_NO_WINDOW,NULL,NULL,&si,&pi)){
+   g_updBusy=false;g_updState="Update failed - extract";return 0;
+ }
+ WaitForSingleObject(pi.hProcess,120000);
+ DWORD ec=1;GetExitCodeProcess(pi.hProcess,&ec);
+ CloseHandle(pi.hProcess);CloseHandle(pi.hThread);
+ // find new exe inside extracted (root or one subfolder)
+ string newExe=ext+"\\GTA-VI-MENA.exe";
+ if(ec!=0||!exists(newExe)){
+   WIN32_FIND_DATAA fd;HANDLE fh=FindFirstFileA((ext+"\\*").c_str(),&fd);
+   bool found=false;
+   if(fh!=INVALID_HANDLE_VALUE){
+     do{if(fd.dwFileAttributes&FILE_ATTRIBUTE_DIRECTORY&&fd.cFileName[0]!='.'){
+       string cand=ext+"\\"+fd.cFileName+"\\GTA-VI-MENA.exe";
+       if(exists(cand)){newExe=cand;found=true;break;}
+     }}while(FindNextFileA(fh,&fd));
+     FindClose(fh);
+   }
+   if(!found){g_updBusy=false;g_updState="Update failed - no exe in zip";
+     if(g_h)InvalidateRect(g_h,NULL,FALSE);return 0;}
+ }
+ string bat=dir+"\\apply-update.bat";
+ string script="@echo off\r\n"
+   "timeout /t 2 /nobreak >nul\r\n"
+   "copy /Y \""+newExe+"\" \""+exe+"\" >nul\r\n"
+   "if exist \""+ext+"\\mena_speed.luau\" copy /Y \""+ext+"\\mena_speed.luau\" \""+exeDir()+"\\mena_speed.luau\" >nul\r\n"
+   "start \"\" \""+exe+"\"\r\n";
+ HANDLE bh=CreateFileA(bat.c_str(),GENERIC_WRITE,0,NULL,CREATE_ALWAYS,FILE_ATTRIBUTE_NORMAL,NULL);
+ if(bh==INVALID_HANDLE_VALUE){g_updBusy=false;g_updState="Update failed";return 0;}
+ DWORD wr=0;WriteFile(bh,script.data(),(DWORD)script.size(),&wr,NULL);CloseHandle(bh);
+ ShellExecuteA(NULL,"open",bat.c_str(),NULL,dir.c_str(),SW_HIDE);
+ if(g_h)PostMessageA(g_h,WM_CLOSE,0,0);
+ return 0;
+}
+static void installUpdate(){
+ if(g_updBusy||!g_updAvail)return;
+ if(g_running){toast("Close the game before updating");return;}
+ CreateThread(NULL,0,updInstallThread,NULL,0,NULL);
 }
 static void play(){launchDirect("run \""+gameExe()+"\" --execute --console series-s");}
 static void warmup(){g_warmT=GetTickCount();launchDirect("prepare-shaders \""+g_gameDir+"\" --pipelines",false);toast("Warming up shaders...");}
@@ -546,6 +704,13 @@ static void draw(HWND hwnd){
    tx(g,x+(138-tw(g,nav[i],15.5f,true))/2,navY+18,nav[i],15.5f,g_page==i?C(6,18,12):WT,true);
    hit((int)x,(int)navY+9,138,38,100+i);
  }
+ if(g_updAvail){
+   float uw=250;float ux=W-290-uw-16;
+   rr(g,ux,navY,uw,56,28,CORAL,C(0,0,0,0));
+   string ul=g_updBusy?g_updState:("UPDATE  "+g_updTag);
+   tx(g,ux+(uw-tw(g,ul,15,true))/2,navY+18,ul,15,C(6,18,12),true);
+   hit((int)ux,(int)navY,(int)uw,56,600);
+ }
  bool pathsOk=pathsOkCached();
  rr(g,W-290,navY,246,56,28,GLASS,GLINE);
  dot(g,W-258,navY+28,5,pathsOk?C(168,230,184):AMBER);
@@ -799,8 +964,15 @@ static void draw(HWND hwnd){
  dot(g,118,dockY+52,58,g_running?C(110,245,160,glowA):C(246,168,182,glowA));
  dot(g,118,dockY+52,54-pr,g_running?C(120,220,150):CORAL);
  if(g_running){
-   Pen sp(C(6,18,12),3.2f);float ang=(GetTickCount()/3)%360;
-   g.DrawArc(&sp,104.0f,dockY+38,28.0f,28.0f,ang,270.0f);
+   DWORD el=g_runStart?GetTickCount()-g_runStart:0;
+   if(el<12000){ // launching: spinner only until game is up
+     Pen sp(C(6,18,12),3.2f);float ang=(GetTickCount()/3)%360;
+     g.DrawArc(&sp,104.0f,dockY+38,28.0f,28.0f,ang,270.0f);
+   }else{ // game confirmed running: static check, no spinning
+     Pen ck(C(6,18,12),5.0f);ck.SetStartCap(LineCapRound);ck.SetEndCap(LineCapRound);
+     g.DrawLine(&ck,100.0f,dockY+52,112.0f,dockY+64);
+     g.DrawLine(&ck,112.0f,dockY+64,138.0f,dockY+38);
+   }
  }else tri(g,104,dockY+32,26,40,C(6,18,12));
  tx(g,196,dockY+20,g_running?"RUNNING":"PLAY",34,WT,true);
  if(g_running){
@@ -814,7 +986,7 @@ static void draw(HWND hwnd){
  struct Chip{const char*n;const char*d;int id;};
  Chip chips[4]={{"BENCHMARK","Last 27.3 FPS",201},{"WARM UP","Shaders ready",203},
                 {"PANEL  F4","Live performance",131},{"SPEED  F5","Real MPH",132}};
- float chipX=560,chipW=(W-88-chipX+44-3*18)/4;
+ float chipX=560,chipW=(W-68-chipX-3*18)/4; // chips end inside dock with right margin, no clipping
  for(int i=0;i<4;i++){
    float x=chipX+i*(chipW+18),hv=hov(chips[i].id);
    rr(g,x,dockY+24,chipW,56,18,mixc(C(255,255,255,14),C(255,255,255,34),hv),GLINE);
@@ -859,6 +1031,7 @@ static void click(int x,int y){
      string*dst=id==360?&g_runtimeDir:(id==361?&g_gameDir:(id==362?&g_dataDir:&g_cacheDir));
      string d=pickFolder("Select folder");if(!d.empty()){*dst=d;save();toast("Folder saved");}
    }
+   else if(id==600)installUpdate();
    else if(id==370){ShellExecuteA(NULL,"open",g_dataDir.c_str(),NULL,NULL,SW_SHOW);}
    else if(id>=400&&id<404){applyPreset(id-400);g_presetsOpen=false;}
    else if(id==500)toast("Arabic translation is managed by its installer - untouched");
@@ -936,7 +1109,7 @@ static LRESULT CALLBACK wndproc(HWND h,UINT m,WPARAM w,LPARAM l){
     int Wd=(int)(crc.right/UI_SCALE),Hd=(int)(crc.bottom/UI_SCALE);
     if(now-g_pageT<420)full=true;                       // page/row transitions
     if(g_toastT&&now-g_toastT<3400)addPart(Wd-560,Hd-280,560,190); // toast only
-    if(g_running)addPart(40,Hd-150,430,130);            // PLAY spinner only
+    if(g_running)addPart(40,Hd-150,430,130);            // RUNNING timer / launching spinner
     if(g_warmT&&(now-g_warmT)<9000&&g_page==1)full=true;
     if(g_searchFocus)full=true;                         // caret blink
     if(g_page==0&&g_tab==0&&g_cats.size()>4&&g_cats[4].rows[0].sel==0){
@@ -1449,7 +1622,7 @@ int WINAPI WinMain(HINSTANCE hi,HINSTANCE,LPSTR,int){
    DwmSetWindowAttribute(g_h,36,&text,sizeof(text));       // TEXT_COLOR
    DwmSetWindowAttribute(g_h,34,&border,sizeof(border));   // BORDER_COLOR
  }
- ShowWindow(g_h,SW_SHOW);UpdateWindow(g_h);
+ ShowWindow(g_h,SW_SHOW);UpdateWindow(g_h);checkUpdates();
  SetTimer(g_h,1,33,NULL);
  initOverlay(hi);initSpeedo(hi);
  MSG msg;while(GetMessage(&msg,NULL,0,0)){TranslateMessage(&msg);DispatchMessage(&msg);}
