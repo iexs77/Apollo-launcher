@@ -1,4 +1,4 @@
-# GTA VI MENA
+# GTA VI MENA V1.0
 
 A modern, lightweight launcher for **GTA VI MENA** with a dark navy interface, mint-green accents, a real in-game performance panel, and a real speedometer.
 
@@ -15,6 +15,8 @@ A modern, lightweight launcher for **GTA VI MENA** with a dark navy interface, m
 - **F4 performance panel** — real FPS, frame time, live graph, and real CPU / GPU / RAM / VRAM percentages. Transparent, draggable, resizable, and closes with the game.
 - **F5 speedometer** — MPH gauge, 0–60 timing, and G-force, using real vehicle speed read inside the game through VISE.
 - **Complete settings** — Picture, Upscaling & frame generation, Ray tracing, Game quality, Performance panel, Controls & keys, Language, Sound, and About, with Advanced options and Quality / Performance presets.
+- **Check for updates** — manual update check in Settings with status, plus in-app install.
+- **Tune animation** — settings sheet slides and fades in smoothly.
 - **Light and fast UI** — smooth clicks, dragging, scrolling, and animations.
 - **Existing data preserved** — reuses your existing save folder and shader cache, with no rebuild.
 - **Dark title bar** — the window title bar matches the dark navy interface.

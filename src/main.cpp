@@ -28,7 +28,7 @@ static int g_page=0,g_tab=0,g_cat=2,g_profile=1,g_measure=0;
 static bool g_running=false,g_searchFocus=false,g_presetsOpen=false;
 static string g_query;
 static int g_hover=-1,g_press=-1;
-static DWORD g_t0=0,g_pageT=0,g_toastT=0,g_warmT=0,g_runStart=0;
+static DWORD g_t0=0,g_pageT=0,g_toastT=0,g_warmT=0,g_runStart=0,g_tabT=0; static int g_tabFrom=0;
 static string g_toast;
 static HANDLE g_proc=NULL;
 static Image* g_banner=NULL;
@@ -49,9 +49,10 @@ static float g_cpuPct=-1,g_gpuPct=-1,g_ramPct=-1,g_vramPct=-1; static double g_r
 static float g_liveFps=-1; static float g_liveMs=-1; static DWORD g_lastSample=0;
 static void sampleStats(bool heavy=true);
 static bool g_advOpen=false;
-static const int APP_VERSION=18;
+static const int APP_VERSION=100; // V1.0 (major*100+minor)
+static string appVersionStr(){return "V"+to_string(APP_VERSION/100)+"."+to_string(APP_VERSION%100);}
 static string g_updTag,g_updUrl,g_updSha,g_updState;
-static volatile bool g_updAvail=false,g_updBusy=false; static float g_panelScroll=0,g_panelMaxScroll=0;
+static volatile bool g_updAvail=false,g_updBusy=false,g_updChecking=false; static string g_updStatus="Not checked yet"; static float g_panelScroll=0,g_panelMaxScroll=0;
 static float g_panelX=0,g_panelY=0,g_panelW=0,g_panelH=0;
 
 static Color C(int r,int g,int b,int a=255){return Color(a,r,g,b);}
@@ -263,10 +264,11 @@ static string jsonStr(const string&j,const string&key,size_t from=0){
    else if(c=='"')break;else v+=c;}
  return v;
 }
-static int tagVersion(string t){
- int v=0;bool any=false;
- for(char c:t){if(c>='0'&&c<='9'){v=v*10+(c-'0');any=true;}else if(any)break;}
- return any?v:0;
+static int tagVersion(string t){ // "V1.0"/"v1.2" -> 100/102 ; plain "v19" -> 1900 (legacy)
+ int maj=0,minv=0;bool any=false,dot=false;
+ for(char c:t){if(c>='0'&&c<='9'){any=true;if(dot)minv=minv*10+(c-'0');else maj=maj*10+(c-'0');}
+  else if(c=='.'&&any&&!dot)dot=true;else if(any)break;}
+ return any?maj*100+minv:0;
 }
 static string sha256File(const string&path){
  HANDLE fh=CreateFileA(path.c_str(),GENERIC_READ,FILE_SHARE_READ,NULL,OPEN_EXISTING,0,NULL);
@@ -286,6 +288,7 @@ static string sha256File(const string&path){
  return hex;
 }
 static DWORD WINAPI updCheckThread(LPVOID){
+ g_updChecking=true;g_updStatus="Checking for updates...";if(g_h)InvalidateRect(g_h,NULL,FALSE);
  int status=0;
  string j=httpGet("https://api.github.com/repos/iexs77/GTA-VI-MENA/releases/latest",status);
  if(status==200&&!j.empty()){
@@ -307,15 +310,16 @@ static DWORD WINAPI updCheckThread(LPVOID){
      if(!url.empty()){
        g_updTag=tag;g_updUrl=url;
        if(digest.rfind("sha256:",0)==0)g_updSha=digest.substr(7);
-       g_updAvail=true;g_updState="Update "+tag+" available";
-       if(g_h)InvalidateRect(g_h,NULL,FALSE);
-     }
-   }
- }
- // 404 = no release yet: stay silent, no update button
+       g_updAvail=true;g_updState="Update "+tag+" available";g_updStatus=g_updState;
+     }else g_updStatus="Update found, but no download yet";
+   }else if(!tag.empty()){g_updAvail=false;g_updStatus="You are up to date ("+appVersionStr()+")";}
+   else g_updStatus="No release published yet";
+ }else if(status==404)g_updStatus="No release published yet";
+ else g_updStatus="Could not check - check connection";
+ g_updChecking=false;if(g_h)InvalidateRect(g_h,NULL,FALSE);
  return 0;
 }
-static void checkUpdates(){CreateThread(NULL,0,updCheckThread,NULL,0,NULL);}
+static void checkUpdates(){if(g_updChecking||g_updBusy)return;CreateThread(NULL,0,updCheckThread,NULL,0,NULL);}
 static DWORD WINAPI updInstallThread(LPVOID){
  g_updBusy=true;g_updState="Downloading update...";
  if(g_h)InvalidateRect(g_h,NULL,FALSE);
@@ -342,7 +346,7 @@ static DWORD WINAPI updInstallThread(LPVOID){
  // Safe install: backup current exe, extract zip to update\extracted,
  // then a small batch swaps the exe after this process exits and restarts it.
  string exe;{char p[MAX_PATH];GetModuleFileNameA(NULL,p,MAX_PATH);exe=p;}
- string backup=exeDir()+"\\GTA-VI-MENA-backup-v"+to_string(APP_VERSION)+".exe";
+ string backup=exeDir()+"\\GTA-VI-MENA-backup-"+appVersionStr()+".exe";
  CopyFileA(exe.c_str(),backup.c_str(),FALSE);
  string ext=dir+"\\extracted";
  string ps="Expand-Archive -LiteralPath '"+zip+"' -DestinationPath '"+ext+"' -Force";
@@ -739,14 +743,17 @@ static void draw(HWND hwnd){
    }
    // overview / tune switch
    rr(g,54,dockY-58,300,44,22,GLASS,GLINE);
-   rr(g,60,dockY-52,140,32,16,CORAL,C(0,0,0,0));
+   {float ta=ease(min(1.f,(GetTickCount()-g_tabT)/320.0f));
+    float px2=60+(g_tabFrom==1?(1-ta)*150:0);
+    rr(g,px2,dockY-52,140,32,16,CORAL,C(0,0,0,0));}
    tx(g,92,dockY-44,"Overview",15,C(6,18,12),true);hit(54,(int)dockY-58,150,44,210);
    tx(g,228,dockY-44,"Tune",15,ML,true);hit(204,(int)dockY-58,150,44,211);
    if(g_cats[4].rows[0].sel==0)perfOverlay(g,W-318,120);
  }
  if(g_page==0&&g_tab==1){
    // settings bottom sheet, categories as horizontal chips
-   float sx=44,sy=118,sw2=W-88,sh2=dockY-sy-70;
+   float tabA=ease(min(1.f,(GetTickCount()-g_tabT)/360.0f));
+   float sx=44,sy=118+(1-tabA)*42,sw2=W-88,sh2=dockY-118-70;
    rr(g,sx,sy,sw2,sh2,28,C(10,19,32,242),GLINE);
    tx(g,sx+30,sy+22,"Tune your game",28,WT,true);
    tx(g,sx+30,sy+60,"Every setting stays yours. Search, restore or pick a preset.",15,ML);
@@ -856,6 +863,9 @@ static void draw(HWND hwnd){
        rr(g,px+pw-12,thumbY,4,thumbH,2,TEAL,C(0,0,0,0));
      }
    }
+   if(tabA<1){ // fade-in veil over sheet (light: one rect)
+     rr(g,sx,sy,sw2,sh2,28,C(4,8,15,(int)(190*(1-tabA))),C(0,0,0,0));
+   }
    if(g_presetsOpen){
      float dx=sx+sw2-268,dy=sy+74,dw=238;
      float a=ease(min(1.f,(GetTickCount()-g_pageT)/250.0f));
@@ -956,6 +966,15 @@ static void draw(HWND hwnd){
    }
    btn(g,sx,yy+6,210,48,"Reset settings",223,19);
    btn(g,sx+228,yy+6,220,48,"Open data folder",370,16);
+   // Updates section: manual check + status
+   float uy=yy+74;
+   rr(g,sx,uy,sw2,86,24,C(10,19,32,238),GLINE);
+   tx(g,sx+24,uy+16,"Updates",18,WT,true);
+   char vb[64];sprintf(vb,"Current version  %s",appVersionStr().c_str());
+   tx(g,sx+24,uy+46,vb,13.5f,ML);
+   tx(g,sx+300,uy+30,g_updChecking?"Checking...":g_updStatus,14.5f,g_updAvail?C(168,230,184):ML,true);
+   if(g_updAvail&&!g_updBusy)btn(g,sx+sw2-380,uy+19,180,48,"Install update",600,-1,true);
+   btn(g,sx+sw2-188,uy+19,164,48,g_updChecking?"Checking...":"Check for updates",601,1,!g_updChecking);
  }
  // bottom dock: big circular PLAY + action chips
  rr(g,44,dockY,W-88,104,34,C(10,19,32,228),GLINE);
@@ -1018,8 +1037,8 @@ static void click(int x,int y){
    else if(id==201){toast("Benchmark uses your current settings");play();}
    else if(id==202||id==203)warmup();
    else if(id==204){g_measure=!g_measure;g_cats[4].rows[3].sel=g_measure?0:1;save();toast(g_measure?"Measuring on":"Measuring off");}
-   else if(id==210)g_tab=0;
-   else if(id==211)g_tab=1;
+   else if(id==210){if(g_tab!=0){g_tabFrom=g_tab;g_tab=0;g_tabT=GetTickCount();g_pageT=GetTickCount();}}
+   else if(id==211){if(g_tab!=1){g_tabFrom=g_tab;g_tab=1;g_tabT=GetTickCount();g_pageT=GetTickCount();}}
    else if(id==212||id==223){buildCats();g_profile=1;g_changed=0;save();toast("Settings restored");}
    else if(id==213){g_presetsOpen=!g_presetsOpen;g_pageT=GetTickCount();}
    else if(id==220){g_profile=0;save();toast("Quality profile");}
@@ -1031,6 +1050,7 @@ static void click(int x,int y){
      string d=pickFolder("Select folder");if(!d.empty()){*dst=d;save();toast("Folder saved");}
    }
    else if(id==600)installUpdate();
+   else if(id==601){checkUpdates();toast("Checking for updates...");}
    else if(id==370){ShellExecuteA(NULL,"open",g_dataDir.c_str(),NULL,NULL,SW_SHOW);}
    else if(id>=400&&id<404){applyPreset(id-400);g_presetsOpen=false;}
    else if(id==500)toast("Arabic translation is managed by its installer - untouched");
@@ -1106,7 +1126,7 @@ static LRESULT CALLBACK wndproc(HWND h,UINT m,WPARAM w,LPARAM l){
     if(g_hover>=0&&g_hov[g_hover]<0.98f){g_hov[g_hover]+=(1-g_hov[g_hover])*0.4f;full=true;}
     DWORD now=GetTickCount(); RECT crc;GetClientRect(h,&crc);
     int Wd=(int)(crc.right/UI_SCALE),Hd=(int)(crc.bottom/UI_SCALE);
-    if(now-g_pageT<420)full=true;                       // page/row transitions
+    if(now-g_pageT<460||now-g_tabT<460)full=true;                       // page/row transitions
     if(g_toastT&&now-g_toastT<3400)addPart(Wd-560,Hd-280,560,190); // toast only
     if(g_running)addPart(40,Hd-150,430,130);            // RUNNING timer / launching spinner
     if(g_warmT&&(now-g_warmT)<9000&&g_page==1)full=true;
