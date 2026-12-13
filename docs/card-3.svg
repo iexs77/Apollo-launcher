@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="360" height="180" viewBox="0 0 360 180">
+<rect width="360" height="180" rx="18" fill="#0A1320"/>
+<rect x="1" y="1" width="358" height="178" rx="17" fill="none" stroke="#1B2A3F"/>
+<text x="28" y="62" font-family="Segoe UI,Arial" font-size="42" font-weight="700" fill="#A8E6B8">PLAY</text>
+<text x="28" y="98" font-family="Segoe UI,Arial" font-size="21" font-weight="600" fill="#E8F0FA">Direct Launch</text>
+<text x="28" y="126" font-family="Segoe UI,Arial" font-size="15" fill="#8A9BB3">Game starts directly</text>
+<text x="28" y="148" font-family="Segoe UI,Arial" font-size="15" fill="#8A9BB3">No console window</text>
+</svg>

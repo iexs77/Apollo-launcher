@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="675" viewBox="0 0 1200 675">
+<rect width="1200" height="675" fill="#04080F"/>
+<rect width="1200" height="44" fill="#04080F"/>
+<text x="24" y="29" font-family="Segoe UI,Arial" font-size="17" fill="#E8F0FA">GTA VI MENA</text>
+<text x="1040" y="29" font-family="Segoe UI,Arial" font-size="17" fill="#E8F0FA">—   □   ×</text>
+<rect x="60" y="90" width="1080" height="500" rx="24" fill="#0A1320" stroke="#1B2A3F"/>
+<text x="110" y="190" font-family="Segoe UI,Arial" font-size="64" font-weight="700" fill="#E8F0FA">GTA VI MENA</text>
+<text x="110" y="240" font-family="Segoe UI,Arial" font-size="26" fill="#8A9BB3">Modern launcher · F4 panel · F5 speedometer</text>
+<rect x="110" y="300" width="240" height="76" rx="38" fill="#A8E6B8"/>
+<text x="185" y="350" font-family="Segoe UI,Arial" font-size="30" font-weight="700" fill="#04080F">PLAY</text>
+<rect x="390" y="300" width="300" height="76" rx="18" fill="#0E1B2C" stroke="#1B2A3F"/>
+<text x="425" y="350" font-family="Segoe UI,Arial" font-size="24" fill="#E8F0FA">F4  Real FPS</text>
+<rect x="730" y="300" width="300" height="76" rx="18" fill="#0E1B2C" stroke="#1B2A3F"/>
+<text x="765" y="350" font-family="Segoe UI,Arial" font-size="24" fill="#E8F0FA">F5  Real Speed</text>
+<text x="110" y="500" font-family="Segoe UI,Arial" font-size="22" fill="#A8E6B8">Dark navy · Mint · Light &amp; fast</text>
+</svg>

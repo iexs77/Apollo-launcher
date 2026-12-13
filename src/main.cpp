@@ -9,6 +9,7 @@
 #include <dxgi1_4.h>
 #include <psapi.h>
 #include <gdiplus.h>
+#include <dwmapi.h>
 #include <string>
 #include <vector>
 #include <map>
@@ -1421,8 +1422,22 @@ int WINAPI WinMain(HINSTANCE hi,HINSTANCE,LPSTR,int){
  wc.hIcon=LoadIconA(hi,MAKEINTRESOURCEA(1));
  wc.hbrBackground=CreateSolidBrush(RGB(6,10,18));
  RegisterClassA(&wc);
- g_h=CreateWindowA("GTAVIMENA7","GTA VI MENA",WS_OVERLAPPEDWINDOW|WS_VISIBLE,
+ g_h=CreateWindowA("GTAVIMENA7","GTA VI MENA",WS_OVERLAPPEDWINDOW,
    CW_USEDEFAULT,CW_USEDEFAULT,1600,1000,NULL,NULL,hi,NULL);
+ // Dark navy title bar matching the UI (Windows 11 DWM attributes,
+ // with dark-mode fallback for Windows 10 1809+).
+ {
+   BOOL dark=TRUE;
+   DwmSetWindowAttribute(g_h,20,&dark,sizeof(dark)); // USE_IMMERSIVE_DARK_MODE
+   DwmSetWindowAttribute(g_h,19,&dark,sizeof(dark)); // pre-20H1 value
+   COLORREF caption=RGB(4,8,15);      // #04080F background
+   COLORREF text=RGB(232,240,250);    // light title text
+   COLORREF border=RGB(10,19,32);     // #0A1320 panel
+   DwmSetWindowAttribute(g_h,35,&caption,sizeof(caption)); // CAPTION_COLOR
+   DwmSetWindowAttribute(g_h,36,&text,sizeof(text));       // TEXT_COLOR
+   DwmSetWindowAttribute(g_h,34,&border,sizeof(border));   // BORDER_COLOR
+ }
+ ShowWindow(g_h,SW_SHOW);UpdateWindow(g_h);
  SetTimer(g_h,1,33,NULL);
  initOverlay(hi);initSpeedo(hi);
  MSG msg;while(GetMessage(&msg,NULL,0,0)){TranslateMessage(&msg);DispatchMessage(&msg);}
