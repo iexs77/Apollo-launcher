@@ -49,8 +49,8 @@ static float g_cpuPct=-1,g_gpuPct=-1,g_ramPct=-1,g_vramPct=-1; static double g_r
 static float g_liveFps=-1; static float g_liveMs=-1; static DWORD g_lastSample=0;
 static void sampleStats(bool heavy=true);
 static bool g_advOpen=false;
-static const int APP_VERSION=100; // V1.0 (major*100+minor)
-static string appVersionStr(){return "V"+to_string(APP_VERSION/100)+"."+to_string(APP_VERSION%100);}
+static const int APP_VERSION=10002; // V1.0.2 (major*10000+minor*100+patch)
+static string appVersionStr(){return "V"+to_string(APP_VERSION/10000)+"."+to_string((APP_VERSION/100)%100)+"."+to_string(APP_VERSION%100);}
 static string g_updTag,g_updUrl,g_updSha,g_updState;
 static volatile bool g_updAvail=false,g_updBusy=false,g_updChecking=false; static string g_updStatus="Not checked yet"; static float g_panelScroll=0,g_panelMaxScroll=0;
 static float g_panelX=0,g_panelY=0,g_panelW=0,g_panelH=0;
@@ -264,11 +264,14 @@ static string jsonStr(const string&j,const string&key,size_t from=0){
    else if(c=='"')break;else v+=c;}
  return v;
 }
-static int tagVersion(string t){ // "V1.0"/"v1.2" -> 100/102 ; plain "v19" -> 1900 (legacy)
- int maj=0,minv=0;bool any=false,dot=false;
- for(char c:t){if(c>='0'&&c<='9'){any=true;if(dot)minv=minv*10+(c-'0');else maj=maj*10+(c-'0');}
-  else if(c=='.'&&any&&!dot)dot=true;else if(any)break;}
- return any?maj*100+minv:0;
+static int tagVersion(string t){ // semantic: "V1.0.2"/"1.0.2"/"V1.0" -> 10002/10002/10000
+ int parts[3]={0,0,0};int idx=0;bool any=false;
+ for(char c:t){
+  if(c>='0'&&c<='9'){any=true;if(idx<3)parts[idx]=parts[idx]*10+(c-'0');}
+  else if(c=='.'&&any){idx++;if(idx>2)break;}
+  else if(any)break;
+ }
+ return any?parts[0]*10000+parts[1]*100+parts[2]:0;
 }
 static string sha256File(const string&path){
  HANDLE fh=CreateFileA(path.c_str(),GENERIC_READ,FILE_SHARE_READ,NULL,OPEN_EXISTING,0,NULL);
@@ -973,8 +976,8 @@ static void draw(HWND hwnd){
    char vb[64];sprintf(vb,"Current version  %s",appVersionStr().c_str());
    tx(g,sx+24,uy+46,vb,13.5f,ML);
    tx(g,sx+300,uy+30,g_updChecking?"Checking...":g_updStatus,14.5f,g_updAvail?C(168,230,184):ML,true);
-   if(g_updAvail&&!g_updBusy)btn(g,sx+sw2-380,uy+19,180,48,"Install update",600,-1,true);
-   btn(g,sx+sw2-188,uy+19,164,48,g_updChecking?"Checking...":"Check for updates",601,1,!g_updChecking);
+   if(g_updAvail&&!g_updBusy)btn(g,sx+sw2-424,uy+19,180,48,"Install update",600,-1,true);
+   btn(g,sx+sw2-232,uy+19,208,48,g_updChecking?"Checking...":"Check for updates",601,1,!g_updChecking);
  }
  // bottom dock: big circular PLAY + action chips
  rr(g,44,dockY,W-88,104,34,C(10,19,32,228),GLINE);
