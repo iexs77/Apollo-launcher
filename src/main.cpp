@@ -49,7 +49,7 @@ static float g_cpuPct=-1,g_gpuPct=-1,g_ramPct=-1,g_vramPct=-1; static double g_r
 static float g_liveFps=-1; static float g_liveMs=-1; static DWORD g_lastSample=0;
 static void sampleStats(bool heavy=true);
 static bool g_advOpen=false;
-static const int APP_VERSION=10008; // V1.0.8 (major*10000+minor*100+patch)
+static const int APP_VERSION=10009; // V1.0.9 (major*10000+minor*100+patch)
 static string appVersionStr(){return "V"+to_string(APP_VERSION/10000)+"."+to_string((APP_VERSION/100)%100)+"."+to_string(APP_VERSION%100);}
 static string g_updTag,g_updUrl,g_updSha,g_updState;
 static volatile bool g_updAvail=false,g_updBusy=false,g_updChecking=false; static string g_updStatus="Not checked yet";
@@ -224,6 +224,19 @@ static bool ensurePaths(){
  }
  save();return true;
 }
+
+// V1.0.9: seed the integrated shader cache from the previous install's
+// cache when ours is empty, so first launch does not recompile ~80k
+// pipelines (which made Windows show "not responding"). Copy only;
+// the old cache and the save data are never touched.
+static bool dirHasFiles(const string&d){WIN32_FIND_DATAA fd;HANDLE h=FindFirstFileA((d+"\\*").c_str(),&fd);if(h==INVALID_HANDLE_VALUE)return false;bool any=false;do{string n=fd.cFileName;if(n!="."&&n!=".."){any=true;break;}}while(FindNextFileA(h,&fd));FindClose(h);return any;}
+static void copyTree(const string&src,const string&dst){CreateDirectoryA(dst.c_str(),NULL);WIN32_FIND_DATAA fd;HANDLE h=FindFirstFileA((src+"\\*").c_str(),&fd);if(h==INVALID_HANDLE_VALUE)return;do{string n=fd.cFileName;if(n=="."||n=="..")continue;if(fd.dwFileAttributes&FILE_ATTRIBUTE_DIRECTORY)copyTree(src+"\\"+n,dst+"\\"+n);else CopyFileA((src+"\\"+n).c_str(),(dst+"\\"+n).c_str(),TRUE);}while(FindNextFileA(h,&fd));FindClose(h);}
+static void seedCache(const string&cache){
+ if(dirHasFiles(cache))return;
+ char app[MAX_PATH];if(!GetEnvironmentVariableA("APPDATA",app,MAX_PATH))return;
+ const char* olds[]={"\\app.skuza.vodka\\cache","\\vodka\\cache","\\larp\\cache"};
+ for(auto o:olds){string old=string(app)+o;if(dirHasFiles(old)){toast("Importing shader cache...");copyTree(old,cache);return;}}
+}
 static void launchDirect(const string&args,bool stoppable=true){
  if(g_running&&g_proc&&stoppable){TerminateProcess(g_proc,0);CloseHandle(g_proc);g_proc=NULL;g_running=false;g_runStart=0;hideOverlay();toast("Game stopped");return;}
  if(!ensurePaths())return;
@@ -233,7 +246,7 @@ static void launchDirect(const string&args,bool stoppable=true){
  SetEnvironmentVariableA("LARP_RESOLUTION","1920x1080");
  // Save is always preserved: data dir is never changed by integration.
  if(!g_dataDir.empty())SetEnvironmentVariableA("LARP_DATA_DIR",g_dataDir.c_str());
- {string cache=exeDir()+"\\cache";CreateDirectoryA(cache.c_str(),NULL);SetEnvironmentVariableA("LARP_CACHE_DIR",cache.c_str());}
+ {string cache=exeDir()+"\\cache";CreateDirectoryA(cache.c_str(),NULL);seedCache(cache);SetEnvironmentVariableA("LARP_CACHE_DIR",cache.c_str());}
  string cmd="\""+runtimeExe()+"\" "+args;
  vector<char> buf(cmd.begin(),cmd.end());buf.push_back(0);
  string logPath=exeDir()+"\\gta-vi-mena.log";
@@ -311,24 +324,11 @@ static DWORD WINAPI updCheckThread(LPVOID){
  if(status==200&&!j.empty()){
    string tag=jsonStr(j,"tag_name");
    if(tagVersion(tag)>APP_VERSION){
-     // find first .zip asset browser_download_url; optional digest "sha256:..."
-     size_t pos=0;string url,digest;
-     while(true){
-       size_t a=j.find("\"browser_download_url\"",pos);if(a==string::npos)break;
-       string u=jsonStr(j,"browser_download_url",a);
-       if(u.size()>4&&u.substr(u.size()-4)==".zip"){
-         url=u;
-         size_t assetStart=j.rfind("\"url\"",a);
-         digest=jsonStr(j,"digest",assetStart==string::npos?a:assetStart);
-         break;
-       }
-       pos=a+10;
-     }
-     if(!url.empty()){
-       g_updTag=tag;g_updUrl=url;
-       if(digest.rfind("sha256:",0)==0)g_updSha=digest.substr(7);
-       g_updAvail=true;g_updState="Update "+tag+" available";g_updStatus=g_updState;
-     }else g_updStatus="Update found, but no download yet";
+     // Announcement only: no in-app download. The button opens the
+     // GitHub release page so the user downloads it himself.
+     g_updTag=tag;g_updUrl=jsonStr(j,"html_url");
+     if(g_updUrl.empty())g_updUrl="https://github.com/iexs77/GTA-VI-MENA/releases/latest";
+     g_updAvail=true;g_updState="New update "+tag+" available";g_updStatus=g_updState;
    }else if(!tag.empty()){g_updAvail=false;g_updStatus="You are up to date ("+appVersionStr()+")";}
    else g_updStatus="No release published yet";
  }else if(status==404)g_updStatus="No release published yet";
@@ -337,105 +337,9 @@ static DWORD WINAPI updCheckThread(LPVOID){
  return 0;
 }
 static void checkUpdates(){if(g_updChecking||g_updBusy)return;CreateThread(NULL,0,updCheckThread,NULL,0,NULL);}
-// Streams the update zip to disk, reporting real download progress.
-// Download maps to 0..85% of the bar; verify/install take the rest.
-static bool downloadUpdate(const string&url,const string&path){
- HINTERNET net=InternetOpenA("GTA-VI-MENA-Updater",INTERNET_OPEN_TYPE_PRECONFIG,NULL,NULL,0);
- if(!net)return false;
- string headers="Accept: application/octet-stream\r\nUser-Agent: GTA-VI-MENA\r\n";
- HINTERNET req=InternetOpenUrlA(net,url.c_str(),headers.c_str(),(DWORD)headers.size(),
-   INTERNET_FLAG_RELOAD|INTERNET_FLAG_NO_CACHE_WRITE|INTERNET_FLAG_SECURE,0);
- if(!req){InternetCloseHandle(net);return false;}
- DWORD code=0,sz=sizeof(code);
- HttpQueryInfoA(req,HTTP_QUERY_STATUS_CODE|HTTP_QUERY_FLAG_NUMBER,&code,&sz,NULL);
- DWORD total=0;sz=sizeof(total);
- HttpQueryInfoA(req,HTTP_QUERY_CONTENT_LENGTH|HTTP_QUERY_FLAG_NUMBER,&total,&sz,NULL);
- if(code!=200){InternetCloseHandle(req);InternetCloseHandle(net);return false;}
- HANDLE fh=CreateFileA(path.c_str(),GENERIC_WRITE,0,NULL,CREATE_ALWAYS,FILE_ATTRIBUTE_NORMAL,NULL);
- if(fh==INVALID_HANDLE_VALUE){InternetCloseHandle(req);InternetCloseHandle(net);return false;}
- g_updGot=0;g_updTotal=total;
- char buf[65536];DWORD rd=0;bool ok=true;int lastPct=-1;
- while(InternetReadFile(req,buf,sizeof(buf),&rd)){
-   if(rd==0)break;
-   DWORD wr=0;
-   if(!WriteFile(fh,buf,rd,&wr,NULL)||wr!=rd){ok=false;break;}
-   g_updGot+=rd;
-   int pct=total?(int)(g_updGot*85/(long long)total):0;
-   if(pct!=lastPct){lastPct=pct;setUpdProgress(pct,"Downloading update...");}
- }
- CloseHandle(fh);InternetCloseHandle(req);InternetCloseHandle(net);
- if(ok&&total&&g_updGot<(long long)total)ok=false;
- if(ok&&g_updGot<1000)ok=false;
- return ok;
-}
-static DWORD WINAPI updInstallThread(LPVOID){
- g_updBusy=true;g_updGot=0;g_updTotal=0;setUpdProgress(0,"Downloading update...");
- string dir=exeDir()+"\\update";
- CreateDirectoryA(dir.c_str(),NULL);
- string zip=dir+"\\GTA-VI-MENA-"+g_updTag+".zip";
- bool ok=downloadUpdate(g_updUrl,zip);
- if(ok)setUpdProgress(88,"Verifying update...");
- if(ok&&!g_updSha.empty()){
-   string got=sha256File(zip);
-   string want=g_updSha;for(auto&c:want)c=tolower((unsigned char)c);
-   if(got!=want)ok=false;
- }
- if(!ok){
-   g_updBusy=false;g_updPct=-1;g_updState="Update failed - try again";
-   if(g_h)InvalidateRect(g_h,NULL,FALSE);
-   return 0;
- }
- setUpdProgress(92,"Installing update...");
- // Safe install: backup current exe, extract zip to update\extracted,
- // then a small batch swaps the exe after this process exits and restarts it.
- string exe;{char p[MAX_PATH];GetModuleFileNameA(NULL,p,MAX_PATH);exe=p;}
- string backup=exeDir()+"\\GTA-VI-MENA-backup-"+appVersionStr()+".exe";
- CopyFileA(exe.c_str(),backup.c_str(),FALSE);
- string ext=dir+"\\extracted";
- string ps="Expand-Archive -LiteralPath '"+zip+"' -DestinationPath '"+ext+"' -Force";
- string cmd="powershell -NoProfile -ExecutionPolicy Bypass -Command \""+ps+"\"";
- STARTUPINFOA si{};si.cb=sizeof(si);si.dwFlags=STARTF_USESHOWWINDOW;si.wShowWindow=SW_HIDE;
- PROCESS_INFORMATION pi{};vector<char> cb(cmd.begin(),cmd.end());cb.push_back(0);
- if(!CreateProcessA(NULL,cb.data(),NULL,NULL,FALSE,CREATE_NO_WINDOW,NULL,NULL,&si,&pi)){
-   g_updBusy=false;g_updPct=-1;g_updState="Update failed - extract";return 0;
- }
- WaitForSingleObject(pi.hProcess,120000);
- DWORD ec=1;GetExitCodeProcess(pi.hProcess,&ec);
- CloseHandle(pi.hProcess);CloseHandle(pi.hThread);
- // find new exe inside extracted (root or one subfolder)
- string newExe=ext+"\\GTA-VI-MENA.exe";
- if(ec!=0||!exists(newExe)){
-   WIN32_FIND_DATAA fd;HANDLE fh=FindFirstFileA((ext+"\\*").c_str(),&fd);
-   bool found=false;
-   if(fh!=INVALID_HANDLE_VALUE){
-     do{if(fd.dwFileAttributes&FILE_ATTRIBUTE_DIRECTORY&&fd.cFileName[0]!='.'){
-       string cand=ext+"\\"+fd.cFileName+"\\GTA-VI-MENA.exe";
-       if(exists(cand)){newExe=cand;found=true;break;}
-     }}while(FindNextFileA(fh,&fd));
-     FindClose(fh);
-   }
-   if(!found){g_updBusy=false;g_updPct=-1;g_updState="Update failed - no exe in zip";
-     if(g_h)InvalidateRect(g_h,NULL,FALSE);return 0;}
- }
- setUpdProgress(97,"Installing update...");
- string bat=dir+"\\apply-update.bat";
- string srcRoot=newExe.substr(0,newExe.find_last_of("\\/"));
- string script="@echo off\r\n"
-   "timeout /t 2 /nobreak >nul\r\n"
-   "xcopy /E /Y /Q \""+srcRoot+"\\*\" \""+exeDir()+"\\\" >nul\r\n"
-   "start \"\" \""+exe+"\"\r\n";
- HANDLE bh=CreateFileA(bat.c_str(),GENERIC_WRITE,0,NULL,CREATE_ALWAYS,FILE_ATTRIBUTE_NORMAL,NULL);
- if(bh==INVALID_HANDLE_VALUE){g_updBusy=false;g_updPct=-1;g_updState="Update failed";return 0;}
- DWORD wr=0;WriteFile(bh,script.data(),(DWORD)script.size(),&wr,NULL);CloseHandle(bh);
- setUpdProgress(100,"Restarting...");
- ShellExecuteA(NULL,"open",bat.c_str(),NULL,dir.c_str(),SW_HIDE);
- if(g_h)PostMessageA(g_h,WM_CLOSE,0,0);
- return 0;
-}
-static void installUpdate(){
- if(g_updBusy||!g_updAvail)return;
- if(g_running){toast("Close the game before updating");return;}
- CreateThread(NULL,0,updInstallThread,NULL,0,NULL);
+static void openUpdatePage(){
+ if(!g_updAvail)return;
+ ShellExecuteA(NULL,"open",g_updUrl.c_str(),NULL,NULL,SW_SHOW);
 }
 static void play(){launchDirect("run \""+gameExe()+"\" --execute --console series-s");}
 static void warmup(){g_warmT=GetTickCount();launchDirect("prepare-shaders \""+g_gameDir+"\" --pipelines",false);toast("Warming up shaders...");}
@@ -756,7 +660,7 @@ static void draw(HWND hwnd){
  if(g_updAvail){
    float uw=250;float ux=W-290-uw-16;
    rr(g,ux,navY,uw,56,28,CORAL,C(0,0,0,0));
-   string ul=g_updBusy?("UPDATING  "+to_string(max(0,(int)g_updPct))+"%"):("UPDATE  "+g_updTag);
+   string ul="NEW UPDATE  "+g_updTag;
    tx(g,ux+(uw-tw(g,ul,15,true))/2,navY+18,ul,15,C(6,18,12),true);
    hit((int)ux,(int)navY,(int)uw,56,600);
  }
@@ -1017,17 +921,9 @@ static void draw(HWND hwnd){
    tx(g,sx+24,uy+16,"Updates",18,WT,true);
    char vb[64];sprintf(vb,"Current version  %s",appVersionStr().c_str());
    tx(g,sx+24,uy+46,vb,13.5f,ML);
-   if(g_updBusy){
-     char pb[128];
-     if(g_updTotal>0)snprintf(pb,sizeof(pb),"%s  %d%%   %.1f / %.1f MB",g_updState.c_str(),max(0,(int)g_updPct),g_updGot/1048576.0,g_updTotal/1048576.0);
-     else snprintf(pb,sizeof(pb),"%s  %d%%",g_updState.c_str(),max(0,(int)g_updPct));
-     tx(g,sx+300,uy+14,pb,14.5f,C(168,230,184),true);
-     float bw=sw2-324;
-     rr(g,sx+300,uy+46,bw,10,5,C(255,255,255,22),C(0,0,0,0));
-     if(g_updPct>0)rr(g,sx+300,uy+46,bw*max(0,min(100,(int)g_updPct))/100.0f,10,5,C(168,230,184),C(0,0,0,0));
-   }else{
+   {
      tx(g,sx+300,uy+30,g_updChecking?"Checking...":g_updStatus,14.5f,g_updAvail?C(168,230,184):ML,true);
-     if(g_updAvail)btn(g,sx+sw2-424,uy+19,180,48,"Install update",600,-1,true);
+     if(g_updAvail)btn(g,sx+sw2-424,uy+19,180,48,"View update",600,-1,true);
      btn(g,sx+sw2-232,uy+19,208,48,g_updChecking?"Checking...":"Check for updates",601,1,!g_updChecking);
    }
  }
@@ -1067,28 +963,25 @@ static void draw(HWND hwnd){
    tx(g,x+20,dockY+58,chips[i].d,13.5f,ML);
    hit((int)x,(int)dockY+24,(int)chipW,56,chips[i].id);
  }
- // Update progress card: visible on every page while downloading/installing.
- if(g_updBusy){
-   float uw2=600,ux2=(W-uw2)/2,uy2=dockY-96;
-   shadow(g,ux2,uy2,uw2,82,22);
-   rr(g,ux2,uy2,uw2,82,22,C(10,19,32,246),GLINE);
-   tx(g,ux2+24,uy2+14,"Updating GTA VI MENA  "+g_updTag,16,WT,true);
-   string pcts=to_string(max(0,(int)g_updPct))+"%";
-   tx(g,ux2+uw2-24-tw(g,pcts,22,true),uy2+10,pcts,22,C(168,230,184),true);
-   float bw2=uw2-48;
-   rr(g,ux2+24,uy2+46,bw2,10,5,C(255,255,255,22),C(0,0,0,0));
-   if(g_updPct>0)rr(g,ux2+24,uy2+46,bw2*max(0,min(100,(int)g_updPct))/100.0f,10,5,C(168,230,184),C(0,0,0,0));
-   char mb[128];
-   if(g_updTotal>0)snprintf(mb,sizeof(mb),"%s   %.1f / %.1f MB",g_updState.c_str(),g_updGot/1048576.0,g_updTotal/1048576.0);
-   else snprintf(mb,sizeof(mb),"%s",g_updState.c_str());
-   tx(g,ux2+24,uy2+62,mb,12.5f,ML);
+ // Update announcement card (announcement only, no in-app download):
+ // clicking it opens the GitHub release page.
+ if(g_updAvail){
+   float uw2=560,ux2=(W-uw2)/2,uy2=dockY-92;
+   shadow(g,ux2,uy2,uw2,78,22);
+   rr(g,ux2,uy2,uw2,78,22,C(10,19,32,246),C(168,230,184,120));
+   dot(g,ux2+34,uy2+39,7,C(168,230,184));
+   tx(g,ux2+54,uy2+14,"New update available  "+g_updTag,17,WT,true);
+   tx(g,ux2+54,uy2+44,"Click to open the download page",13.5f,ML);
+   string vt="View update";
+   tx(g,ux2+uw2-24-tw(g,vt,15,true),uy2+28,vt,15,C(168,230,184),true);
+   hit((int)ux2,(int)uy2,(int)uw2,78,600);
  }
  // toast
  if(g_toastT&&GetTickCount()-g_toastT<3400){
    float t=(GetTickCount()-g_toastT)/3400.0f;
    float a=t<0.12f?ease(t/0.12f):(t>0.8f?1-(t-0.8f)/0.2f:1);
    float twd=tw(g,g_toast,14.5f,true)+64;
-   float txp=W-twd-28,typ=(g_updBusy?dockY-166:dockY-70)+(1-a)*24;
+   float txp=W-twd-28,typ=(g_updAvail?dockY-162:dockY-70)+(1-a)*24;
    rr(g,txp,typ,twd,48,14,C(10,19,32,(int)(245*a)),C(255,255,255,(int)(70*a)));
    icon(g,txp+18,typ+16,15,TEAL);
    tx(g,txp+44,typ+14,g_toast,14.5f,C(255,255,255,(int)(255*a)),true);
@@ -1120,7 +1013,7 @@ static void click(int x,int y){
      string*dst=id==360?&g_runtimeDir:(id==361?&g_gameDir:(id==362?&g_dataDir:&g_cacheDir));
      string d=pickFolder("Select folder");if(!d.empty()){*dst=d;save();toast("Folder saved");}
    }
-   else if(id==600)installUpdate();
+   else if(id==600)openUpdatePage();
    else if(id==601){checkUpdates();toast("Checking for updates...");}
    else if(id==370){ShellExecuteA(NULL,"open",g_dataDir.c_str(),NULL,NULL,SW_SHOW);}
    else if(id>=400&&id<404){applyPreset(id-400);g_presetsOpen=false;}

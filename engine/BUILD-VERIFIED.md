@@ -41,3 +41,25 @@ non-system DLL is bundled. Launcher bumped to V1.0.7.
   (GTA VI MENA / ADVANCED, big green percent, count, thin mint bar),
   rounded corners. Patch `0002-compiling-overlay-mena.patch` updated and
   verified to apply cleanly; engine rebuilt for Windows x64.
+
+## V1.0.9 — "not responding" during compiling fixed (2026-12-13)
+
+Root cause from the log: the integrated build uses a fresh shader cache
+beside the launcher, so first launch recompiles ~83k pipelines
+(`listed=0 queued=0`, stall at frame 29, submitting thread busy 60s+).
+The old build reused the populated cache, so it never showed this.
+Windows ghosted the window ("mena-engine.exe is not responding") even
+though compilation was progressing.
+
+- Engine: `DisableProcessWindowsGhosting()` at startup
+  (patch `0003-no-not-responding-ghosting.patch`) — no more dialog.
+- Launcher: seeds the integrated cache by copying the previous
+  install's cache (`%APPDATA%\app.skuza.vodka\cache`) when ours is
+  empty, so most users skip the long compile entirely. Copy only;
+  old cache and save data untouched.
+- Engine overlay: Compiling pipelines text overlap fixed — big percent
+  on its own row, label + count on the row below (was
+  "COMPILING PIPELINE684 / 83495").
+- Launcher updates are announcement-only now: no in-app download or
+  install. A "New update available" card/pill opens the GitHub
+  release page; the user downloads it himself.
