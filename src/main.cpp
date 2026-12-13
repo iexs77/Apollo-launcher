@@ -49,7 +49,7 @@ static float g_cpuPct=-1,g_gpuPct=-1,g_ramPct=-1,g_vramPct=-1; static double g_r
 static float g_liveFps=-1; static float g_liveMs=-1; static DWORD g_lastSample=0;
 static void sampleStats(bool heavy=true);
 static bool g_advOpen=false;
-static const int APP_VERSION=10006; // V1.0.6 (major*10000+minor*100+patch)
+static const int APP_VERSION=10007; // V1.0.7 (major*10000+minor*100+patch)
 static string appVersionStr(){return "V"+to_string(APP_VERSION/10000)+"."+to_string((APP_VERSION/100)%100)+"."+to_string(APP_VERSION%100);}
 static string g_updTag,g_updUrl,g_updSha,g_updState;
 static volatile bool g_updAvail=false,g_updBusy=false,g_updChecking=false; static string g_updStatus="Not checked yet"; static float g_panelScroll=0,g_panelMaxScroll=0;

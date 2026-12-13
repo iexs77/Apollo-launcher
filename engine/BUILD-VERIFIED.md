@@ -15,3 +15,14 @@ design: dark navy, mint green, no orange bar).
   (package `larp`, `[[bin]] name = "vodka"`); rename it to
   `engine/mena-engine.exe` when packaging, and ship `shader-replace/`
   beside it.
+
+## V1.0.7 — missing MinGW runtime DLL fixed (2026-12-13)
+
+The GNU-built `mena-engine.exe` imports `libstdc++-6.dll`, which in turn
+imports `libgcc_s_seh-1.dll` and `libwinpthread-1.dll`. V1.0.5/V1.0.6
+shipped only the first and third, so Windows refused to start the engine
+("libgcc_s_seh-1.dll was not found"). V1.0.7 bundles all three MinGW
+runtime DLLs (GCC 13 posix variant, matching the shipped libstdc++) in
+`engine/` beside `mena-engine.exe`. Import closure verified with
+`objdump -p` on the launcher, engine, and all three DLLs: every
+non-system DLL is bundled. Launcher bumped to V1.0.7.
