@@ -1,0 +1,11 @@
+*.exe
+*.dll
+*.res
+*.obj
+*.o
+*.pdb
+*.ini
+*.log
+*.zip
+build/
+dist/
