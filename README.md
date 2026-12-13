@@ -20,6 +20,7 @@ A modern, lightweight launcher for **GTA VI MENA** with a dark navy interface, m
 - **Light and fast UI** — smooth clicks, dragging, scrolling, and animations.
 - **Existing data preserved** — reuses your existing save folder and shader cache, with no rebuild.
 - **Dark title bar** — the window title bar matches the dark navy interface.
+- **App icon** — dark navy with mint `VI`, matching the launcher palette (regenerate with `tools/make_icon.py`).
 
 ## Install
 
@@ -38,6 +39,7 @@ src/main.cpp            Launcher source (Win32 + GDI+)
 src/app.rc              Resource file (icon)
 scripts/mena_speed.luau VISE script that reads real vehicle speed
 docs/                   Preview and feature cards
+tools/make_icon.py      Regenerates src/icon.ico (dark navy / mint)
 ```
 
 ## Build
@@ -59,6 +61,7 @@ See [BUILDING.md](BUILDING.md).
 - **واجهة خفيفة** — سلسة فالضغط وجر النافذة والسكرول والأنيميشن.
 - **الحفظ محفوظ** — كيستعمل نفس مجلدات الحفظ وshader cache بلا إعادة بناء.
 - **شريط عنوان غامق** — متناسق مع الواجهة.
+- **أيقونة التطبيق** — navy غامقة مع `VI` بالنعناعي، متناسقة مع ألوان اللانشر.
 
 ## التركيب
 
