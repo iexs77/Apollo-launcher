@@ -1,0 +1,122 @@
+diff --git a/crates/larp-gpu/src/overlay.rs b/crates/larp-gpu/src/overlay.rs
+index 9e8df02..4200a41 100644
+--- a/crates/larp-gpu/src/overlay.rs
++++ b/crates/larp-gpu/src/overlay.rs
+@@ -231,10 +231,9 @@ impl Look {
+     }
+ }
+ 
+-/// Theme palette for all in-game overlays (F9 performance HUD, F10 settings
+-/// menu, and pipeline compilation banner). Mirrors the VODKA launcher's CSS
+-/// design tokens (`launcher/src/theme.css`), defaulting to **Ember** (dark
+-/// volcanic charcoal & orange) and overridable via `LARP_OVERLAY_THEME`.
++/// Theme palette for in-game overlays (pipeline compilation banner).
++/// GTA VI MENA: defaults to the F4 panel design — dark navy card, mint
++/// green accent, blue-grey text — overridable via `LARP_OVERLAY_THEME`.
+ #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+ struct OverlayPalette {
+     bg: [u8; 3],
+@@ -268,6 +267,23 @@ fn parse_hex_rgb(value: &str) -> Option<[u8; 3]> {
+ }
+ 
+ impl OverlayPalette {
++    /// GTA VI MENA F4 panel palette: dark navy, mint green, cyan/pink/amber.
++    const MENA: Self = Self {
++        bg: [0x04, 0x08, 0x0f],
++        bg_elevated: [0x0a, 0x13, 0x20],
++        surface: [0x0e, 0x1b, 0x2c],
++        surface_hover: [0x14, 0x26, 0x3d],
++        border: [0x1c, 0x2c, 0x42],
++        border_strong: [0x2e, 0x47, 0x66],
++        fg: [0xe8, 0xee, 0xf6],
++        fg_muted: [0x8a, 0x9b, 0xb3],
++        fg_subtle: [0x69, 0x7a, 0x94],
++        accent: [0x60, 0xec, 0xac],
++        ok: [0x78, 0xdc, 0x96],
++        warn: [0xf7, 0xb8, 0x54],
++        danger: [0xf6, 0xa8, 0xb6],
++    };
++
+     const EMBER: Self = Self {
+         bg: [0x0c, 0x0b, 0x0a],
+         bg_elevated: [0x14, 0x12, 0x10],
+@@ -366,6 +382,7 @@ impl OverlayPalette {
+ 
+     fn from_preset(name: &str) -> Option<Self> {
+         match name.trim().to_ascii_lowercase().as_str() {
++            "mena" => Some(Self::MENA),
+             "ember" => Some(Self::EMBER),
+             "obsidian" => Some(Self::OBSIDIAN),
+             "paper" => Some(Self::PAPER),
+@@ -377,7 +394,7 @@ impl OverlayPalette {
+     }
+ 
+     fn parse(spec: &str) -> Self {
+-        let mut p = Self::EMBER;
++        let mut p = Self::MENA;
+         for part in spec.split(';').map(str::trim).filter(|s| !s.is_empty()) {
+             if let Some((key, val)) = part.split_once('=') {
+                 if key.eq_ignore_ascii_case("preset") {
+@@ -426,7 +443,7 @@ fn palette() -> &'static OverlayPalette {
+             .ok()
+             .filter(|s| !s.trim().is_empty())
+             .map(|s| OverlayPalette::parse(&s))
+-            .unwrap_or(OverlayPalette::EMBER)
++            .unwrap_or(OverlayPalette::MENA)
+     })
+ }
+ 
+diff --git a/crates/larp-gpu/src/pipeline/make.rs b/crates/larp-gpu/src/pipeline/make.rs
+index 11e0c85..d0ba0b2 100644
+--- a/crates/larp-gpu/src/pipeline/make.rs
++++ b/crates/larp-gpu/src/pipeline/make.rs
+@@ -1634,26 +1634,44 @@ fn progress() {
+     }
+ }
+ 
+-/// The progress panel: the count, and a bar under it.
++/// The progress panel, in the GTA VI MENA F4 panel design: dark navy
++/// card, "GTA VI MENA / ADVANCED" header, big green percent, mint
++/// progress bar, and the pipeline count. No orange bar.
+ fn progress_panel(made: u64, of: u64) -> crate::overlay::Panel {
+     use crate::overlay::{Band, Panel, Row, Span, Tone};
+     const COLUMNS: u16 = 40;
+     let count = format!("{made} / {of}");
++    let pct = if of == 0 { 100 } else { made * 100 / of };
++    let pct_text = format!("{pct}%");
+     let filled = if of == 0 { u16::MAX } else { (made * u64::from(u16::MAX) / of) as u16 };
+     Panel {
+         columns: COLUMNS,
+         rows: vec![
+             Row {
+-                band: Band::Plain,
++                band: Band::Title,
+                 spans: vec![
+-                    Span { column: 0, text: "Compiling pipelines".into(), tone: Tone::Text },
+-                    Span { column: COLUMNS - count.len() as u16, text: count, tone: Tone::Value },
++                    Span { column: 0, text: "GTA VI MENA".into(), tone: Tone::Heading },
++                    Span { column: COLUMNS - 8, text: "ADVANCED".into(), tone: Tone::Dim },
++                ],
++            },
++            Row {
++                band: Band::Head,
++                spans: vec![
++                    Span { column: 0, text: pct_text, tone: Tone::Rgb([0x78, 0xdc, 0x96]) },
++                    Span { column: 12, text: "COMPILING PIPELINES".into(), tone: Tone::Dim },
+                 ],
+             },
+             Row {
+-                band: Band::Meter { parts: vec![(filled, crate::overlay::accent_rgb())], mark: None, thick: 4 },
++                band: Band::Meter { parts: vec![(filled, [0x60, 0xec, 0xac])], mark: None, thick: 6 },
+                 spans: Vec::new(),
+             },
++            Row {
++                band: Band::Plain,
++                spans: vec![
++                    Span { column: 0, text: "PIPELINES".into(), tone: Tone::Dim },
++                    Span { column: COLUMNS - count.len() as u16, text: count, tone: Tone::Value },
++                ],
++            },
+         ],
+     }
+ }

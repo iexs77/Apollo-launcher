@@ -49,7 +49,7 @@ static float g_cpuPct=-1,g_gpuPct=-1,g_ramPct=-1,g_vramPct=-1; static double g_r
 static float g_liveFps=-1; static float g_liveMs=-1; static DWORD g_lastSample=0;
 static void sampleStats(bool heavy=true);
 static bool g_advOpen=false;
-static const int APP_VERSION=10002; // V1.0.2 (major*10000+minor*100+patch)
+static const int APP_VERSION=10003; // V1.0.3 (major*10000+minor*100+patch)
 static string appVersionStr(){return "V"+to_string(APP_VERSION/10000)+"."+to_string((APP_VERSION/100)%100)+"."+to_string(APP_VERSION%100);}
 static string g_updTag,g_updUrl,g_updSha,g_updState;
 static volatile bool g_updAvail=false,g_updBusy=false,g_updChecking=false; static string g_updStatus="Not checked yet"; static float g_panelScroll=0,g_panelMaxScroll=0;
@@ -188,10 +188,15 @@ static string masked(string p){
  return p;}
 static bool exists(const string&p){return GetFileAttributesA(p.c_str())!=INVALID_FILE_ATTRIBUTES;}
 static bool existsCached(const string&p){static map<string,pair<bool,DWORD>> c;DWORD now=GetTickCount();auto it=c.find(p);if(it!=c.end()&&now-it->second.second<2000)return it->second.first;bool v=exists(p);c[p]={v,now};return v;}
+static string engineDir(){return exeDir()+"\\engine";}
+static string engineExe(){return engineDir()+"\\mena-engine.exe";}
+static bool integratedEngine(){return exists(engineExe());}
 static bool pathsOkCached(){DWORD now=GetTickCount();
- if(now-g_pathsT>2000){g_pathsT=now;g_pathsOk=exists(g_runtimeDir+"\\vodka.exe")&&exists(g_gameDir+"\\game_scarlett_master.exe");}
+ if(now-g_pathsT>2000){g_pathsT=now;g_pathsOk=(integratedEngine()||exists(g_runtimeDir+"\\vodka.exe"))&&exists(g_gameDir+"\\game_scarlett_master.exe");}
  return g_pathsOk;}
-static string runtimeExe(){return g_runtimeDir+"\\vodka.exe";}
+// Integrated engine beside the launcher wins; external runtime is fallback.
+static string runtimeExe(){return integratedEngine()?engineExe():g_runtimeDir+"\\vodka.exe";}
+static string runtimeWorkDir(){return integratedEngine()?engineDir():g_runtimeDir;}
 static string gameExe(){return g_gameDir+"\\game_scarlett_master.exe";}
 static void toast(const string&s){g_toast=s;g_toastT=GetTickCount();}
 static string pickFolder(const char*title){
@@ -200,7 +205,7 @@ static string pickFolder(const char*title){
  char path[MAX_PATH];SHGetPathFromIDListA(id,path);CoTaskMemFree(id);return path;
 }
 static bool ensurePaths(){
- if(!exists(runtimeExe())){
+ if(!integratedEngine()&&!exists(runtimeExe())){
    MessageBoxA(g_h,"Choose the runtime folder (the folder that contains the game runtime).","GTA VI MENA",MB_ICONINFORMATION);
    string d=pickFolder("Select runtime folder");if(d.empty())return false;g_runtimeDir=d;
    if(!exists(runtimeExe())){MessageBoxA(g_h,"Runtime not found in that folder.","GTA VI MENA",MB_ICONERROR);return false;}
@@ -215,11 +220,14 @@ static bool ensurePaths(){
 static void launchDirect(const string&args,bool stoppable=true){
  if(g_running&&g_proc&&stoppable){TerminateProcess(g_proc,0);CloseHandle(g_proc);g_proc=NULL;g_running=false;g_runStart=0;hideOverlay();toast("Game stopped");return;}
  if(!ensurePaths())return;
- auto setenvIf=[&](const char*k,const string&sub){string p=g_runtimeDir+"\\"+sub;if(exists(p))SetEnvironmentVariableA(k,p.c_str());};
+ bool integrated=integratedEngine();
+ auto setenvIf=[&](const char*k,const string&sub){string p=runtimeWorkDir()+"\\"+sub;if(!exists(p))p=g_runtimeDir+"\\"+sub;if(exists(p))SetEnvironmentVariableA(k,p.c_str());};
  setenvIf("LARP_DLSS_PATH","dlss");setenvIf("LARP_STREAMLINE_DIR","streamline");setenvIf("LARP_FSR_PATH","fsr");
  SetEnvironmentVariableA("LARP_RESOLUTION","1920x1080");
+ // Save is always preserved: data dir is never changed by integration.
  if(!g_dataDir.empty())SetEnvironmentVariableA("LARP_DATA_DIR",g_dataDir.c_str());
- if(!g_cacheDir.empty())SetEnvironmentVariableA("LARP_CACHE_DIR",g_cacheDir.c_str());
+ if(integrated){string cache=exeDir()+"\\cache";CreateDirectoryA(cache.c_str(),NULL);SetEnvironmentVariableA("LARP_CACHE_DIR",cache.c_str());}
+ else if(!g_cacheDir.empty())SetEnvironmentVariableA("LARP_CACHE_DIR",g_cacheDir.c_str());
  string cmd="\""+runtimeExe()+"\" "+args;
  vector<char> buf(cmd.begin(),cmd.end());buf.push_back(0);
  string logPath=exeDir()+"\\gta-vi-mena.log";
@@ -229,7 +237,7 @@ static void launchDirect(const string&args,bool stoppable=true){
  STARTUPINFOA si{};si.cb=sizeof(si);si.dwFlags=STARTF_USESTDHANDLES;
  si.hStdInput=nul;si.hStdOutput=(log!=INVALID_HANDLE_VALUE?log:nul);si.hStdError=(log!=INVALID_HANDLE_VALUE?log:nul);
  PROCESS_INFORMATION pi{};
- BOOL ok=CreateProcessA(NULL,buf.data(),NULL,NULL,TRUE,CREATE_NO_WINDOW,NULL,g_runtimeDir.c_str(),&si,&pi);
+ BOOL ok=CreateProcessA(NULL,buf.data(),NULL,NULL,TRUE,CREATE_NO_WINDOW,NULL,runtimeWorkDir().c_str(),&si,&pi);
  if(log!=INVALID_HANDLE_VALUE)CloseHandle(log);
  if(nul!=INVALID_HANDLE_VALUE)CloseHandle(nul);
  if(ok){
@@ -918,7 +926,7 @@ static void draw(HWND hwnd){
  if(g_page==2){
    tx(g,54,190+rise,"YOUR",62,WT,true);tx(g,54,260+rise,"MODS.",62,CORAL,true);
    tx(g,56,350+rise,"Installed mods stay exactly as they are.",20,ML);
-   bool arabic=existsCached(g_runtimeDir+"\\winmm.dll");
+   bool arabic=existsCached(engineDir()+"\\winmm.dll")||existsCached(g_runtimeDir+"\\winmm.dll");
    struct Mod{string n,d;bool on;int id;bool detected;};
    vector<Mod> mods={
      {"Arabic translation","Full Arabic menus, phone and subtitles.",arabic,500,arabic},
@@ -1435,7 +1443,7 @@ static void sampleSpeed(){
  if(g_running){
   // In-game companion (mena_speed.luau via VISE): real ENTITY speed
   // written to scripts/.data/mena_speed.json + vise.log MENA_SPEED lines.
-  for(string lp:{g_runtimeDir+"\\scripts\\.data\\mena_speed.json",g_runtimeDir+"\\vise.log"}){
+  for(string lp:{engineDir()+"\\scripts\\.data\\mena_speed.json",engineDir()+"\\vise.log",g_runtimeDir+"\\scripts\\.data\\mena_speed.json",g_runtimeDir+"\\vise.log"}){
    if(mph>=0)break;
    HANDLE fh=CreateFileA(lp.c_str(),GENERIC_READ,FILE_SHARE_READ|FILE_SHARE_WRITE,NULL,OPEN_EXISTING,0,NULL);
    if(fh==INVALID_HANDLE_VALUE)continue;
