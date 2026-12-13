@@ -49,7 +49,7 @@ static float g_cpuPct=-1,g_gpuPct=-1,g_ramPct=-1,g_vramPct=-1; static double g_r
 static float g_liveFps=-1; static float g_liveMs=-1; static DWORD g_lastSample=0;
 static void sampleStats(bool heavy=true);
 static bool g_advOpen=false;
-static const int APP_VERSION=10004; // V1.0.4 (major*10000+minor*100+patch)
+static const int APP_VERSION=10006; // V1.0.6 (major*10000+minor*100+patch)
 static string appVersionStr(){return "V"+to_string(APP_VERSION/10000)+"."+to_string((APP_VERSION/100)%100)+"."+to_string(APP_VERSION%100);}
 static string g_updTag,g_updUrl,g_updSha,g_updState;
 static volatile bool g_updAvail=false,g_updBusy=false,g_updChecking=false; static string g_updStatus="Not checked yet"; static float g_panelScroll=0,g_panelMaxScroll=0;
@@ -151,11 +151,11 @@ static void load(){
  buildCats();
  string p=iniPath();char buf[MAX_PATH];
  auto gp=[&](const char*k,string&d){GetPrivateProfileStringA("paths",k,"",buf,MAX_PATH,p.c_str());if(buf[0])d=buf;};
- g_runtimeDir="C:\\Users\\igabr\\AppData\\Local\\VODKA";
+ g_runtimeDir=exeDir()+"\\engine";
  g_gameDir="C:\\GTA6.Xbox.v1.0.2.1-CYBERLEEK";
  g_dataDir="C:\\Users\\igabr\\OneDrive\\Documents\\data1";
- g_cacheDir="C:\\Users\\igabr\\AppData\\Roaming\\app.skuza.vodka\\cache";
- gp("runtime",g_runtimeDir);gp("game",g_gameDir);gp("data",g_dataDir);gp("cache",g_cacheDir);
+ g_cacheDir=exeDir()+"\\cache";
+ CreateDirectoryA(g_cacheDir.c_str(),NULL);gp("game",g_gameDir);gp("data",g_dataDir); // runtime/cache auto: engine & cache beside launcher, old saved paths ignored
  g_profile=max(0,min(1,(int)GetPrivateProfileIntA("ui","profile",1,p.c_str())));
  g_measure=GetPrivateProfileIntA("ui","measure",0,p.c_str())?1:0;
  g_cat=max(0,min(8,(int)GetPrivateProfileIntA("ui","cat",2,p.c_str())));
@@ -819,7 +819,7 @@ static void draw(HWND hwnd){
        dot(g,px+34,yy+9,4,ok?C(168,230,184):AMBER);
        tx(g,px+50,yy,p.n,15.5f,WT,true);
        tx(g,px+50,yy+24,masked(*p.v),13,ML);
-       btn(g,px+pw-180,yy,154,38,"Change",p.id,16);
+       if(p.id==360||p.id==363){tx(g,px+pw-140,yy+8,"Built-in",14,C(168,230,184),true);}else btn(g,px+pw-180,yy,154,38,"Change",p.id,16);
        yy+=72;
      }
    }else{
@@ -956,7 +956,7 @@ static void draw(HWND hwnd){
    tx(g,56,340+rise,"Paths are reused so saves and",20,ML);
    tx(g,56,370+rise,"shaders stay exactly where they are.",20,ML);
    struct P{const char*n;const char*d;string*v;int id;};
-   P paths[4]={{"Core folder","Contains the game runtime.",&g_runtimeDir,360},
+   P paths[4]={{"Core folder","Built-in engine, beside the launcher.",&g_runtimeDir,360},
                {"Game folder","Contains the game files.",&g_gameDir,361},
                {"Data directory","Saves and settings.",&g_dataDir,362},
                {"Shader cache","Compiled shaders and pipeline cache.",&g_cacheDir,363}};
@@ -971,7 +971,7 @@ static void draw(HWND hwnd){
      tx(g,sx+116,yy+50,p.d,13.5f,ML);
      string mp=masked(*p.v);if(mp.size()>72)mp="..."+mp.substr(mp.size()-69);
      tx(g,sx+116,yy+74,mp,12.5f,DL);
-     btn(g,sx+sw2-196,yy+30,172,44,"Change folder",p.id,16);
+     if(p.id==360||p.id==363){rr(g,sx+sw2-196,yy+30,172,44,12,C(40,70,55),C(0,0,0,0));tx(g,sx+sw2-140,yy+42,"Built-in",15,C(168,230,184),true);}else btn(g,sx+sw2-196,yy+30,172,44,"Change folder",p.id,16);
      yy+=122;
    }
    btn(g,sx,yy+6,210,48,"Reset settings",223,19);
@@ -1055,7 +1055,7 @@ static void click(int x,int y){
    else if(id==221||id==222){g_profile=1;save();toast("Performance profile");}
    else if(id==240){g_advOpen=!g_advOpen;if(g_advOpen)g_panelScroll=1e9f;g_dirty=true;}
    else if(id>=230&&id<239){g_cat=id-230;g_query.clear();g_panelScroll=0;g_pageT=GetTickCount();save();}
-   else if(id>=360&&id<364){
+   else if(id==361||id==362){
      string*dst=id==360?&g_runtimeDir:(id==361?&g_gameDir:(id==362?&g_dataDir:&g_cacheDir));
      string d=pickFolder("Select folder");if(!d.empty()){*dst=d;save();toast("Folder saved");}
    }
