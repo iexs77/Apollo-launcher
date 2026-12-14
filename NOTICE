@@ -1,9 +1,2 @@
 GTA VI MENA
 Copyright (C) 2026 iexs77
-
-The integrated engine (engine/mena-engine.exe) is built from Vodka
-v0.7.0 (https://github.com/skuza-oss/vodka, commit
-ad61e45734ef790fe2de3f16e425eb566e48fc2d) with the patches in
-engine/patches/, and is licensed under GPL-3.0-or-later. The
-corresponding source is the pinned upstream commit plus those patches.
-The full license text is in LICENSE.
