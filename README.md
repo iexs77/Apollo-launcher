@@ -49,19 +49,6 @@ A modern, lightweight launcher for **GTA VI MENA** with a dark navy interface, m
 - **Light updates** — announcement-only; **View update** opens the GitHub Release. Only changed files ship.
 - **Your data is preserved** — existing save folder and shader cache are reused, never overwritten.
 
-## Install
-
-1. Build the launcher (see [BUILDING.md](BUILDING.md)) or use a ready release.
-2. Ship the integrated engine in `engine/` beside the launcher (see `engine/README.md`), with VISE and `engine/scripts/mena_speed.luau` for the speedometer.
-3. Open **RUNTIMES** and press **Download all missing**.
-4. Run the launcher and press **PLAY**.
-5. In game (Borderless), press **F4** for the performance panel and **F5** for the speedometer.
-
-> On foot, the speedometer shows `--` because there is no vehicle speed. No fake numbers are shown.
-
-## Build
-
-See [BUILDING.md](BUILDING.md).
 
 ## Architecture
 
