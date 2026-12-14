@@ -4,26 +4,15 @@ A modern, lightweight launcher for **GTA VI MENA** with a dark navy interface, m
 
 ## Highlights
 
-| | | |
-|---|---|---|
-| ![F4](docs/card-1.svg) | ![F5](docs/card-2.svg) | ![PLAY](docs/card-3.svg) |
-| ![UI](docs/card-4.svg) | ![Settings](docs/card-5.svg) | ![RUNTIMES](docs/card-3.svg) |
-
-## Features
-
-- **Direct launch** — PLAY starts the game directly, with no console window.
-- **F4 performance panel** — real FPS, frame time, live graph, and real CPU / GPU / RAM / VRAM percentages. Transparent, draggable, resizable, and closes with the game.
-- **F5 speedometer** — MPH gauge, 0–60 timing, and G-force, using real vehicle speed read inside the game through VISE.
-- **Complete settings** — Picture, Upscaling & frame generation, Ray tracing, Game quality, Performance panel, Controls & keys, Language, Sound, and About, with Advanced options and Quality / Performance presets.
-- **RUNTIMES page** — download and install D3D12 Agility, SDL3, DLSS, Ray Reconstruction, Streamline, FSR and XeSS from official sources inside the launcher, with SHA-256 verification and a **Download all missing** button.
-- **Upscaler / Frame generation / FPS cap controls** — DLSS / FSR / XeSS, upscaler mode, frame-generation multiplier and FPS cap. Defaults: DLSS Performance + Frame Generation 3x + 60 FPS cap.
-- **Real Frame Generation status** — the F4 panel shows `FG 3x ON` only when frame generation is really running.
-- **Check for updates** — announcement-only: a new-version card opens the GitHub Release page; light updates ship only changed files.
-- **Tune animation** — settings sheet slides and fades in smoothly.
-- **Light and fast UI** — smooth clicks, dragging, scrolling, and animations.
-- **Existing data preserved** — reuses your existing save folder and shader cache, with no rebuild.
-- **Dark title bar** — the window title bar matches the dark navy interface.
-- **App icon** — dark navy with mint `VI`, matching the launcher palette (regenerate with `tools/make_icon.py`).
+- **Direct launch** — PLAY starts the game directly, no console window.
+- **F4 performance panel** — real FPS, frame time, live graph, CPU / GPU / RAM / VRAM. Transparent, draggable, resizable, closes with the game.
+- **F5 speedometer** — MPH, 0–60 timing and G-force from real in-game vehicle speed (VISE).
+- **RUNTIMES** — download D3D12 Agility, SDL3, DLSS, Ray Reconstruction, Streamline, FSR and XeSS from official sources, SHA-256 verified, with **Download all missing**.
+- **Upscaling & frame generation** — DLSS / FSR / XeSS, upscaler mode, FG multiplier and FPS cap. Default: DLSS Performance + FG 3x + 60 FPS cap.
+- **Real FG status** — F4 shows `FG 3x ON` only when frame generation is really running.
+- **Complete settings** — Picture, ray tracing, game quality, panel, controls, language and sound, with presets.
+- **Light updates** — announcement-only; **View update** opens the GitHub Release. Only changed files ship.
+- **Your data is preserved** — existing save folder and shader cache are reused, never overwritten.
 
 ## Install
 
