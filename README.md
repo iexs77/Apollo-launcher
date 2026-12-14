@@ -2,6 +2,41 @@
 
 A modern, lightweight launcher for **GTA VI MENA** with a dark navy interface, mint-green accents, a real in-game performance panel, and a real speedometer.
 
+<p align="center">
+  <img alt="Windows 10 · 11 native" src="https://img.shields.io/badge/Windows_10_%C2%B7_11-native-2563eb?style=flat-square">
+  <img alt="Direct3D 12" src="https://img.shields.io/badge/Direct3D_12-host-16a34a?style=flat-square">
+  <img alt="NVIDIA RTX DLSS" src="https://img.shields.io/badge/NVIDIA_RTX-DLSS_%2B_Frame_Generation-76b900?style=flat-square">
+  <img alt="AMD FSR" src="https://img.shields.io/badge/AMD_FSR-upscaling_%2B_FG-ed1c24?style=flat-square">
+  <img alt="Intel XeSS" src="https://img.shields.io/badge/Intel_XeSS-upscaling_%2B_FG-0071c5?style=flat-square">
+</p>
+
+<p align="center">
+  <img alt="License GPL-3.0-or-later" src="https://img.shields.io/badge/license-GPL--3.0--or--later-dc2626?style=flat-square">
+  <a href="https://github.com/iexs77/GTA-VI-MENA/releases"><img alt="Download latest release" src="https://img.shields.io/badge/download-latest_release-16a34a?style=flat-square"></a>
+  <img alt="Light updates changed files only" src="https://img.shields.io/badge/updates-light_%C2%B7_changed_files_only-0ea5e9?style=flat-square">
+</p>
+
+<p align="center"><strong>WORKS TODAY</strong></p>
+
+<p align="center">
+  <img alt="Default DLSS Performance FG 3x 60 FPS cap" src="https://img.shields.io/badge/default-DLSS_Performance_%C2%B7_FG_3x_%C2%B7_60_FPS_cap-16a34a?style=flat-square">
+  <img alt="Frame generation 2x 3x 4x" src="https://img.shields.io/badge/frame_generation-2x_%C2%B7_3x_%C2%B7_4x-7c3aed?style=flat-square">
+  <img alt="Real FG status" src="https://img.shields.io/badge/FG_status-real_%E2%80%94_FG_3x_ON-059669?style=flat-square">
+</p>
+
+<p align="center">
+  <img alt="RUNTIMES official sources SHA-256 verified" src="https://img.shields.io/badge/RUNTIMES-official_sources_%C2%B7_SHA--256_verified-2563eb?style=flat-square">
+  <img alt="D3D12 Agility SDL3 Streamline" src="https://img.shields.io/badge/runtimes-D3D12_Agility_%C2%B7_SDL3_%C2%B7_Streamline-475569?style=flat-square">
+  <img alt="Ray Reconstruction" src="https://img.shields.io/badge/NVIDIA-Ray_Reconstruction-76b900?style=flat-square">
+</p>
+
+<p align="center">
+  <img alt="F4 performance panel" src="https://img.shields.io/badge/in--game_overlay-F4_performance_panel-f97316?style=flat-square">
+  <img alt="F5 speedometer" src="https://img.shields.io/badge/in--game_overlay-F5_speedometer_%C2%B7_real_speed-0ea5e9?style=flat-square">
+  <img alt="Save and shader cache preserved" src="https://img.shields.io/badge/save_%2B_shader_cache-preserved-16a34a?style=flat-square">
+  <img alt="Direct launch no console" src="https://img.shields.io/badge/PLAY-direct_launch_%C2%B7_no_console-334155?style=flat-square">
+</p>
+
 ## Highlights
 
 - **Direct launch** — PLAY starts the game directly, no console window.
