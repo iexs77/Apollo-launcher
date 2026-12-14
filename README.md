@@ -59,23 +59,11 @@ A modern, lightweight launcher for **GTA VI MENA** with a dark navy interface, m
 
 > On foot, the speedometer shows `--` because there is no vehicle speed. No fake numbers are shown.
 
-## Project structure
-
-```text
-src/main.cpp            Launcher source (Win32 + GDI+)
-src/app.rc              Resource file (icon)
-scripts/mena_speed.luau VISE script that reads real vehicle speed
-docs/                   Preview and feature cards
-tools/make_icon.py      Regenerates src/icon.ico (dark navy / mint)
-```
-
 ## Build
 
 See [BUILDING.md](BUILDING.md).
 
 ## Architecture
-
-How GTA VI MENA is put together, from the launcher down to the Windows PC GPU:
 
 ```mermaid
 flowchart TD
@@ -108,13 +96,6 @@ flowchart TD
     K -.-> L
     L --> M
 ```
-
-- **Launcher** (`GTA-VI-MENA.exe`) — PLAY, Tune settings, the RUNTIMES page, announcement-only updates, and the F4/F5 overlays. It launches the integrated engine directly, with no console window.
-- **Integrated engine** (`engine/mena-engine.exe`) — loads the compatible x86-64 title code and runs the compatibility and GPU-translation layers, so no external build is needed.
-- **Runtimes** — D3D12 Agility, SDL3, DLSS, Ray Reconstruction, Streamline, FSR and XeSS are downloaded from official sources inside the launcher and verified with SHA-256 before being installed into `engine/`.
-- **Pipelines and cache** — the shader cache lives in `cache/` beside the launcher and is preserved across updates, with the Compiling Pipelines overlay shown in game.
-- **Overlays** — F4 shows real FPS, frame time, CPU / GPU / RAM / VRAM and the real Frame Generation status; F5 shows real vehicle speed read inside the game through VISE (`engine/scripts/mena_speed.luau`).
-- **Your data** — the existing save folder and shader cache are reused and never overwritten by light updates.
 
 ## Updates
 
