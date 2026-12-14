@@ -1,6 +1,6 @@
-# GTA VI MENA VERSION 1.0 OFFICIAL
+# APOLLO LAUNCHER VERSION 1.0 OFFICIAL
 
-A modern, lightweight launcher for **GTA VI MENA** with a dark navy interface, mint-green accents, a real in-game performance panel, and a real speedometer.
+A modern, lightweight launcher for **APOLLO LAUNCHER** with a dark navy interface, mint-green accents, a real in-game performance panel, and a real speedometer.
 
 <p align="center">
   <img alt="Windows 10 · 11 native" src="https://img.shields.io/badge/Windows_10_%C2%B7_11-native-2563eb?style=flat-square">
@@ -12,7 +12,7 @@ A modern, lightweight launcher for **GTA VI MENA** with a dark navy interface, m
 
 <p align="center">
   <img alt="License GPL-3.0-or-later" src="https://img.shields.io/badge/license-GPL--3.0--or--later-dc2626?style=flat-square">
-  <a href="https://github.com/iexs77/GTA-VI-MENA/releases"><img alt="Download latest release" src="https://img.shields.io/badge/download-latest_release-16a34a?style=flat-square"></a>
+  <a href="https://github.com/iexs77/APOLLO-LAUNCHER/releases"><img alt="Download latest release" src="https://img.shields.io/badge/download-latest_release-16a34a?style=flat-square"></a>
   <img alt="Light updates changed files only" src="https://img.shields.io/badge/updates-light_%C2%B7_changed_files_only-0ea5e9?style=flat-square">
 </p>
 
@@ -53,9 +53,9 @@ A modern, lightweight launcher for **GTA VI MENA** with a dark navy interface, m
 
 ```mermaid
 flowchart TD
-    A["GTA-VI-MENA.exe<br/>Desktop Launcher<br/>PLAY · Tune · RUNTIMES · Updates"]
+    A["APOLLO-LAUNCHER.exe<br/>Desktop Launcher<br/>PLAY · Tune · RUNTIMES · Updates"]
     B["Compatible x86-64 Title Code<br/>Existing game files, kept clean<br/>Save folder preserved"]
-    C["engine/mena-engine.exe<br/>Integrated Engine Loader<br/>Map · Bind · TLS · Hooks · Crash handling"]
+    C["engine/apollo-engine.exe<br/>Integrated Engine Loader<br/>Map · Bind · TLS · Hooks · Crash handling"]
     D["Compatibility Layer<br/>Console OS · Memory · Files · DirectStorage<br/>Input / SDL3 · Audio"]
     E["GPU Translation<br/>D3D12.X to Host Direct3D 12"]
     F["Title Memory Events<br/>Heap feed · Texture events · Pager<br/>Page tables"]
@@ -63,7 +63,7 @@ flowchart TD
     H["Ray Tracing + Upscaling<br/>DLSS / FSR / XeSS · Streamline<br/>Frame Generation · FPS cap"]
     I["Shader Translation<br/>Console shaders to Host DXIL<br/>Replacement shaders"]
     J["RUNTIMES<br/>D3D12 Agility · SDL3 · DLSS · Streamline<br/>FSR · XeSS — official sources, SHA-256 verified"]
-    K["In-Game Overlays<br/>F4 Performance Panel + real FG status<br/>F5 Speedometer via VISE<br/>engine/scripts/mena_speed.luau"]
+    K["In-Game Overlays<br/>F4 Performance Panel + real FG status<br/>F5 Speedometer via VISE<br/>engine/scripts/apollo_speed.luau"]
     L["Host Direct3D 12 Device"]
     M["Windows PC GPU"]
 

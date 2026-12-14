@@ -5,17 +5,17 @@
   corresponding source is upstream at the pinned commit plus
   `patches/` in this folder.
 - `patches/0001-remove-f9-f10.patch` — removes the engine F9 perf
-  overlay and F10 settings menu (GTA VI MENA F4/F5/Tune replace
+  overlay and F10 settings menu (APOLLO LAUNCHER F4/F5/Tune replace
   them). Keys are still swallowed so the game never sees them.
-- Build on Windows: `.\build-engine.ps1` → `dist\mena-engine.exe`.
+- Build on Windows: `.\build-engine.ps1` → `dist\apollo-engine.exe`.
 
-- `patches/0002-compiling-overlay-mena.patch` — "Compiling pipelines"
+- `patches/0002-compiling-overlay-apollo.patch` — "Compiling pipelines"
   overlay redesigned to the F4 panel design/colors (dark navy card,
-  GTA VI MENA / ADVANCED header, big green percent, mint bar). No
+  APOLLO LAUNCHER / ADVANCED header, big green percent, mint bar). No
   orange bar.
-- CI: `.github/workflows/build-engine.yml` builds `mena-engine.exe`
+- CI: `.github/workflows/build-engine.yml` builds `apollo-engine.exe`
   + launcher on `windows-latest` and uploads the integrated ZIP.
-- Launcher: PLAY prefers `engine\mena-engine.exe` beside itself and
+- Launcher: PLAY prefers `engine\apollo-engine.exe` beside itself and
   falls back to the external runtime. Save data dir is never changed;
   integrated mode uses a fresh `cache\` beside the launcher.
 - `patches/0003-no-not-responding-ghosting.patch` — disables Windows
