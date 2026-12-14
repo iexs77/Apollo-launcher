@@ -84,6 +84,12 @@ flowchart TD
     L --> M
 ```
 
+## Install
+
+1. Download the latest release and extract it — keep `engine/` beside the launcher.
+2. Open **RUNTIMES** and press **Download all missing**.
+3. Press **PLAY**. In game (Borderless), **F4** = performance panel, **F5** = speedometer.
+
 ## Updates
 
 Updates are announcement-only. When a newer GitHub Release exists, the launcher shows a new-version card and **View update** opens the Release page. Light updates contain only changed files, so the whole app is not re-downloaded. Saves and shader cache are never touched.
