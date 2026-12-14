@@ -1,4 +1,4 @@
-# GTA VI MENA V1.0.10
+# GTA VI MENA V1.0.19
 
 A modern, lightweight launcher for **GTA VI MENA** with a dark navy interface, mint-green accents, a real in-game performance panel, and a real speedometer.
 
@@ -15,7 +15,10 @@ A modern, lightweight launcher for **GTA VI MENA** with a dark navy interface, m
 - **F4 performance panel** — real FPS, frame time, live graph, and real CPU / GPU / RAM / VRAM percentages. Transparent, draggable, resizable, and closes with the game.
 - **F5 speedometer** — MPH gauge, 0–60 timing, and G-force, using real vehicle speed read inside the game through VISE.
 - **Complete settings** — Picture, Upscaling & frame generation, Ray tracing, Game quality, Performance panel, Controls & keys, Language, Sound, and About, with Advanced options and Quality / Performance presets.
-- **Check for updates** — manual update check in Settings with status, plus in-app install.
+- **RUNTIMES page** — download and install D3D12 Agility, SDL3, DLSS, Ray Reconstruction, Streamline, FSR and XeSS from official sources inside the launcher, with SHA-256 verification and a **Download all missing** button.
+- **Upscaler / Frame generation / FPS cap controls** — DLSS / FSR / XeSS, upscaler mode, frame-generation multiplier and FPS cap. Defaults: DLSS Performance + Frame Generation 3x + 60 FPS cap.
+- **Real Frame Generation status** — the F4 panel shows `FG 3x ON` only when frame generation is really running.
+- **Check for updates** — announcement-only: a new-version card opens the GitHub Release page; light updates ship only changed files.
 - **Tune animation** — settings sheet slides and fades in smoothly.
 - **Light and fast UI** — smooth clicks, dragging, scrolling, and animations.
 - **Existing data preserved** — reuses your existing save folder and shader cache, with no rebuild.
@@ -25,8 +28,8 @@ A modern, lightweight launcher for **GTA VI MENA** with a dark navy interface, m
 ## Install
 
 1. Build the launcher (see [BUILDING.md](BUILDING.md)) or use a ready release.
-2. Install the official **VISE** beside `vodka.exe`.
-3. Copy `scripts/mena_speed.luau` into the `scripts` folder beside `vodka.exe`.
+2. Ship the integrated engine in `engine/` beside the launcher (see `engine/README.md`), with VISE and `engine/scripts/mena_speed.luau` for the speedometer.
+3. Open **RUNTIMES** and press **Download all missing**.
 4. Run the launcher and press **PLAY**.
 5. In game (Borderless), press **F4** for the performance panel and **F5** for the speedometer.
 
@@ -57,6 +60,8 @@ See [BUILDING.md](BUILDING.md).
 - **تشغيل مباشر** — زر PLAY كيشغّل اللعبة مباشرة بلا نافذة CMD.
 - **بانيل F4** — FPS الحقيقي، Frame Time، غراف حي، ونسب CPU / GPU / RAM / VRAM الحقيقية. شفاف، كيتجر بالفأرة، وكيتكبر ويتصغر، وكيتسد مع اللعبة.
 - **عداد F5** — سرعة MPH، توقيت 0-60، وقوة G، بالسرعة الحقيقية من داخل اللعبة عبر VISE.
+- **صفحة RUNTIMES** — تحميل وتثبيت D3D12 وSDL3 وDLSS وStreamline وFSR وXeSS من المصادر الرسمية داخل اللانشر مع التحقق بـ SHA-256 وزر **Download all missing**.
+- **تحكمات Upscaler وFrame Generation وFPS cap** — الافتراضي DLSS Performance + FG 3x + سقف 60 FPS، وحالة FG الحقيقية كتبان فبانيل F4.
 - **إعدادات كاملة** — Picture، Upscaling & frame generation، Ray tracing، Game quality، Performance panel، Controls & keys، Language، Sound، About، مع Advanced وبريسيتات Quality / Performance.
 - **واجهة خفيفة** — سلسة فالضغط وجر النافذة والسكرول والأنيميشن.
 - **الحفظ محفوظ** — كيستعمل نفس مجلدات الحفظ وshader cache بلا إعادة بناء.
@@ -66,15 +71,15 @@ See [BUILDING.md](BUILDING.md).
 ## التركيب
 
 1. بني اللانشر (شوف [BUILDING.md](BUILDING.md)) ولا استعمل نسخة جاهزة.
-2. ركّب **VISE** الرسمي حدا `vodka.exe`.
-3. انسخ `scripts/mena_speed.luau` لمجلد `scripts` حدا `vodka.exe`.
+2. المحرك المدمج كيكون فـ `engine/` حدا اللانشر مع VISE و`engine/scripts/mena_speed.luau`.
+3. افتح **RUNTIMES** واضغط **Download all missing**.
 4. شغّل اللانشر وضغط **PLAY**.
 5. داخل اللعبة (Borderless) ضغط **F4** للبانيل و**F5** لعداد السرعة.
 
 > على رجليك العداد كيبين `--` حيت ما كايناش سرعة مركبة. ما كاينين حتى أرقام مزورة.
 
-## In-app updates / التحديثات داخل التطبيق
+## Updates / التحديثات
 
-EN: The launcher checks GitHub Releases on start. If a newer version is published, an **UPDATE** button appears at the top. Clicking it downloads the release ZIP, verifies its SHA-256 when GitHub provides a digest, shows a download progress bar with percentage in the interface, backs up the current exe, installs the new version and restarts. If no release exists yet, nothing is shown.
+EN: Updates are announcement-only. When a newer GitHub Release exists, the launcher shows a new-version card and **View update** opens the Release page. Light updates contain only changed files, so the whole app is not re-downloaded. Saves and shader cache are never touched.
 
-AR: اللانشر كيشوف GitHub Releases ملي كيتحل. إلا كانت نسخة جديدة، كيبان زر **UPDATE** الفوق. ملي كتضغط عليه كيحمل ZIP، كيتحقق من SHA-256 إلا كان متوفر، كيبين شريط تحميل بالنسبة المئوية فالواجهة، كيدير نسخة احتياطية من الـexe الحالي، كيثبت النسخة الجديدة وكيعاود يتشغل. إلا ما كانت حتى Release، ما كيبان والو.
+AR: التحديثات إعلان فقط. ملي كتكون Release جديدة، اللانشر كيبين بطاقة النسخة الجديدة و**View update** كيفتح صفحة Release. التحديثات خفيفة فيها غير الملفات اللي تبدلات، والحفظ والكاش ما كيتمسوش.

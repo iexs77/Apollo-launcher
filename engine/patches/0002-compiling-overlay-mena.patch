@@ -106,26 +106,30 @@
          let stripe = px(2).max(1);
          fill(one, one, width.saturating_sub(one), (one + stripe).min(height), p.accent);
      }
-@@ -694,6 +715,27 @@
+@@ -694,6 +715,30 @@
              }
          }
      }
-+    // Rounded corners like the F4 panel card: pixels outside the corner
-+    // arc become the darkest background, with an anti-aliased border arc.
++    // Rounded corners like the F4 panel card, via a proper rounded-rect
++    // signed distance: clean straight edges, smooth anti-aliased corner
++    // arcs, no jagged steps or washed-out corner squares.
 +    if look.radius > 0 {
 +        let r = px(look.radius).min(width / 2).min(height / 2) as f32;
 +        if r >= 2.0 {
 +            let outside = blend(p.bg, [0, 0, 0], 0.55);
++            let (hw, hh) = (width as f32 / 2.0, height as f32 / 2.0);
 +            for y in 0..height {
 +                for x in 0..width {
-+                    let cx = if (x as f32) < r { r } else if (x as f32) > width as f32 - r { width as f32 - r } else { x as f32 + 0.5 };
-+                    let cy = if (y as f32) < r { r } else if (y as f32) > height as f32 - r { height as f32 - r } else { y as f32 + 0.5 };
-+                    let d = ((x as f32 + 0.5 - cx).powi(2) + (y as f32 + 0.5 - cy).powi(2)).sqrt();
++                    let qx = (x as f32 + 0.5 - hw).abs() - (hw - r);
++                    let qy = (y as f32 + 0.5 - hh).abs() - (hh - r);
++                    let d = (qx.max(0.0).powi(2) + qy.max(0.0).powi(2)).sqrt()
++                        + qx.max(qy).min(0.0);
 +                    let at = (y * width + x) as usize;
-+                    if d > r + 0.5 {
++                    if d > 0.75 {
 +                        pixels[at] = outside;
-+                    } else if d > r - 1.5 {
-+                        pixels[at] = blend(p.border_strong, outside, ((d - (r - 1.5)) / 2.0).clamp(0.0, 1.0));
++                    } else if d > -1.25 {
++                        let t = ((d + 1.25) / 2.0).clamp(0.0, 1.0);
++                        pixels[at] = blend(p.border_strong, outside, t * t * (3.0 - 2.0 * t));
 +                    }
 +                }
 +            }

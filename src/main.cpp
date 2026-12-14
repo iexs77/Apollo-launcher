@@ -12,6 +12,7 @@
 #include <dwmapi.h>
 #include <wininet.h>
 #include <bcrypt.h>
+#include <tlhelp32.h>
 #include <string>
 #include <vector>
 #include <map>
@@ -19,6 +20,7 @@
 #include <cctype>
 #include <cstring>
 #include <algorithm>
+#include <cstdint>
 using namespace std;
 using namespace Gdiplus;
 
@@ -46,10 +48,12 @@ static bool g_pathsOk=false; static DWORD g_pathsT=0;
 static void toggleOverlay(); static void hideOverlay(); static void toggleSpeedo(); static void hideSpeedo();
 static int g_spPosX=-99999,g_spPosY=-99999; static float g_spScale=1.0f; static volatile bool g_ovRunFwd;
 static float g_cpuPct=-1,g_gpuPct=-1,g_ramPct=-1,g_vramPct=-1; static double g_ramGB=0,g_ramTot=0,g_vramGB=0,g_vramTot=0;
-static float g_liveFps=-1; static float g_liveMs=-1; static DWORD g_lastSample=0;
+static float g_liveFps=-1; static float g_liveMs=-1;
+static int g_fgOn=-1; // -1 unknown, 0 off, 1 on (from engine log)
+static string fgMult(); static bool fgWanted(); static DWORD g_lastSample=0;
 static void sampleStats(bool heavy=true);
 static bool g_advOpen=false;
-static const int APP_VERSION=10010; // V1.0.10 (major*10000+minor*100+patch)
+static const int APP_VERSION=10019; // V1.0.19 (major*10000+minor*100+patch)
 static string appVersionStr(){return "V"+to_string(APP_VERSION/10000)+"."+to_string((APP_VERSION/100)%100)+"."+to_string(APP_VERSION%100);}
 static string g_updTag,g_updUrl,g_updSha,g_updState;
 static volatile bool g_updAvail=false,g_updBusy=false,g_updChecking=false; static string g_updStatus="Not checked yet";
@@ -87,6 +91,8 @@ struct Row{string name,desc;vector<string> opts;int sel;};
 struct Cat{string name;int icon;vector<Row> rows;};
 static vector<Cat> g_cats;
 static vector<vector<Row>> g_adv;
+static string fgMult(){int m=(g_cats.size()>1&&g_cats[1].rows.size()>3)?g_cats[1].rows[3].sel:1;return to_string(m+2)+"x";}
+static bool fgWanted(){return g_cats.size()>1&&g_cats[1].rows.size()>2&&g_cats[1].rows[2].sel==0;}
 static void buildCats(){
  auto R=[](string n,string d,vector<string>o,int s){return Row{n,d,o,s};};
  vector<string> q={"Default","Low","Medium","High","Ultra"};
@@ -97,10 +103,12 @@ static void buildCats(){
                 R("Brightness","Overall picture brightness.",{"Low","Medium","High"},1),
                 R("Motion blur","Blur while the camera moves fast.",onoff,1),
                 R("Film grain","Cinematic grain over the picture.",onoff,1)}},
-  {"Upscaling & frame generation",9,{R("Upscaler","Reconstructs a higher resolution image.",{"DLSS","FSR","Off"},0),
-                R("Upscaling quality","Lower renders faster, higher looks sharper.",{"Performance","Balanced","Quality","Ultra"},0),
+  {"Upscaling & frame generation",9,{R("Upscaler","DLSS, FSR or XeSS reconstruct the picture. Off = game default.",{"DLSS","FSR","Off","XeSS"},0),
+                R("Upscaler mode","Lower renders faster, higher looks sharper.",{"Performance","Balanced","Quality","Ultra quality","Native"},0),
                 R("Frame generation","Generates extra frames between real ones.",onoff,0),
-                R("Frame generation multiplier","Shown frames per real frame.",{"2x","3x","4x"},1),
+                R("Frame generation multiplier","Shown frames per real frame. FSR is 2x.",{"2x","3x","4x"},1),
+                R("Frame generator","What generates the extra frames.",{"DLSS","FSR","XeSS"},0),
+                R("FPS cap","Frame-rate cap the game aims for.",{"Off","30","40","60"},3),
                 R("Sharpness","Post sharpening strength.",{"Low","Medium","High"},1)}},
   {"Ray tracing",6,{R("Ray tracing","",onoff,0),
                 R("Reflection quality","Changing it during a game could crash the game.",q,3),
@@ -154,7 +162,9 @@ static void save(){
  for(size_t c=0;c<g_adv.size();c++)for(size_t r=0;r<g_adv[c].size();r++)
    w("settings","a"+to_string(c)+"r"+to_string(r),g_adv[c][r].sel);
 }
+static void rtLockInit();
 static void load(){
+ rtLockInit();
  buildCats();
  string p=iniPath();char buf[MAX_PATH];
  auto gp=[&](const char*k,string&d){GetPrivateProfileStringA("paths",k,"",buf,MAX_PATH,p.c_str());if(buf[0])d=buf;};
@@ -232,18 +242,89 @@ static bool ensurePaths(){
 static bool dirHasFiles(const string&d){WIN32_FIND_DATAA fd;HANDLE h=FindFirstFileA((d+"\\*").c_str(),&fd);if(h==INVALID_HANDLE_VALUE)return false;bool any=false;do{string n=fd.cFileName;if(n!="."&&n!=".."){any=true;break;}}while(FindNextFileA(h,&fd));FindClose(h);return any;}
 static void copyTree(const string&src,const string&dst){CreateDirectoryA(dst.c_str(),NULL);WIN32_FIND_DATAA fd;HANDLE h=FindFirstFileA((src+"\\*").c_str(),&fd);if(h==INVALID_HANDLE_VALUE)return;do{string n=fd.cFileName;if(n=="."||n=="..")continue;if(fd.dwFileAttributes&FILE_ATTRIBUTE_DIRECTORY)copyTree(src+"\\"+n,dst+"\\"+n);else CopyFileA((src+"\\"+n).c_str(),(dst+"\\"+n).c_str(),TRUE);}while(FindNextFileA(h,&fd));FindClose(h);}
 static void seedCache(const string&cache){
- if(dirHasFiles(cache))return;
+ // V1.0.14: a half-copied cache used to count as "seeded" forever, so
+ // every launch recompiled tens of thousands of pipelines and the
+ // overlay looked stuck. Merge in only the missing files once (never
+ // overwrite ours), then leave a marker so later launches skip the scan.
+ string marker=cache+"\\.mena-cache-seeded-v2";
+ if(exists(marker))return;
  char app[MAX_PATH];if(!GetEnvironmentVariableA("APPDATA",app,MAX_PATH))return;
  const char* olds[]={"\\app.skuza.vodka\\cache","\\vodka\\cache","\\larp\\cache"};
- for(auto o:olds){string old=string(app)+o;if(dirHasFiles(old)){toast("Importing shader cache...");copyTree(old,cache);return;}}
+ for(auto o:olds){string old=string(app)+o;if(dirHasFiles(old)){toast("Importing shader cache...");copyTree(old,cache);break;}}
+ HANDLE m=CreateFileA(marker.c_str(),GENERIC_WRITE,0,NULL,CREATE_ALWAYS,FILE_ATTRIBUTE_NORMAL,NULL);
+ if(m!=INVALID_HANDLE_VALUE)CloseHandle(m);
+}
+// V1.0.14: never start a second engine beside a running one. Two
+// engines compiling at once on 16GB RAM is a crash / kick-out and
+// halves the frame rate; the old one may still be alive after the
+// launcher was closed or PLAY was pressed again.
+static bool engineAlreadyRunning(){
+ HANDLE snap=CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS,0);
+ if(snap==INVALID_HANDLE_VALUE)return false;
+ PROCESSENTRY32 pe{};pe.dwSize=sizeof(pe);bool found=false;
+ if(Process32First(snap,&pe))do{
+   string n=pe.szExeFile;for(auto&c:n)c=tolower((unsigned char)c);
+   if(n=="mena-engine.exe"&&pe.th32ProcessID!=GetCurrentProcessId()){found=true;break;}
+ }while(Process32Next(snap,&pe));
+ CloseHandle(snap);return found;
 }
 static void launchDirect(const string&args,bool stoppable=true){
  if(g_running&&g_proc&&stoppable){TerminateProcess(g_proc,0);CloseHandle(g_proc);g_proc=NULL;g_running=false;g_runStart=0;hideOverlay();toast("Game stopped");return;}
+ if(!g_running&&engineAlreadyRunning()){toast("Game already running - close it first");MessageBoxA(g_h,"The game is already running. Close it first, then press PLAY again.","GTA VI MENA",MB_ICONINFORMATION);return;}
  if(!ensurePaths())return;
  bool integrated=integratedEngine();
  auto setenvIf=[&](const char*k,const string&sub){string p=runtimeWorkDir()+"\\"+sub;if(exists(p))SetEnvironmentVariableA(k,p.c_str());};
- setenvIf("LARP_DLSS_PATH","dlss");setenvIf("LARP_STREAMLINE_DIR","streamline");setenvIf("LARP_FSR_PATH","fsr");
+ setenvIf("LARP_DLSS_PATH","dlss");setenvIf("LARP_STREAMLINE_DIR","streamline");setenvIf("LARP_FSR_PATH","fsr");setenvIf("LARP_XESS_PATH","xess");
  SetEnvironmentVariableA("LARP_RESOLUTION","1920x1080");
+ // V1.0.12: Focus (character slow-motion) corrupted the whole picture
+ // (green/orange tiles) with the experimental composite-shader toggles
+ // off in the inherited settings. Force the title's original screen
+ // effects back on so no replacement composite shader runs during
+ // Focus; the slow-motion ability itself stays fully usable.
+ // V1.0.18 restore the original Vodka behaviour (user: Focus was
+ // clean in Vodka). Engine code differs from upstream only by the
+ // F9/F10, overlay and ghosting patches; what was missing here was
+ // Vodka's downloaded runtimes (engine/dlss + engine/streamline,
+ // now bundled) and his Vodka settings: DLSS Performance + DLSS
+ // frame generation 3x and post effects off, while our settings.ini
+ // held only frame_generation=3x with no DLSS/Streamline present,
+ // so the title fell back to its own TAAU path and Focus corrupted.
+ { // V1.0.19: Upscaler / mode / frame generation / FPS cap controls
+   // (Tune > Upscaling & frame generation), defaults = the proven
+   // Vodka behaviour above: DLSS Performance + DLSS FG 3x.
+   auto sel=[&](int r,int d){return (g_cats.size()>1&&r<(int)g_cats[1].rows.size())?g_cats[1].rows[r].sel:d;};
+   const char* ups[]={"dlss","fsr","off","xess"};
+   const char* scale[]={"0.5","0.58","0.667","0.77","1.0"};
+   const char* gen[]={"dlss","fsr","xess"};
+   const char* cap[]={NULL,"30","40","60"};
+   SetEnvironmentVariableA("LARP_UPSCALER",ups[max(0,min(3,sel(0,0)))]);
+   SetEnvironmentVariableA("LARP_UPSCALER_SCALE",scale[max(0,min(4,sel(1,0)))]);
+   bool fgOn=sel(2,0)==0;
+   string fg=fgOn?to_string(max(0,min(2,sel(3,1)))+2)+"x":"off";
+   SetEnvironmentVariableA("LARP_FRAME_GENERATION",fg.c_str());
+   SetEnvironmentVariableA("LARP_FRAME_GENERATOR",gen[max(0,min(2,sel(4,0)))]);
+   SetEnvironmentVariableA("LARP_FRAME_RATE",cap[max(0,min(3,sel(5,3)))]);
+ }
+ SetEnvironmentVariableA("LARP_AIM_VIGNETTE","0");
+ SetEnvironmentVariableA("LARP_DARK_EDGES","1");
+ SetEnvironmentVariableA("LARP_DEPTH_OF_FIELD","0");
+ SetEnvironmentVariableA("LARP_VIGNETTE","0");
+ SetEnvironmentVariableA("LARP_HEAT_HAZE","0");
+ // V1.0.16 (crash at 95% compiling, 23:19 screenshot): every launch
+ // from V1.0.13 on died during/just after pipeline compiling, while
+ // the 22:55 V1.0.12 launch (same save/cache) played in-world. The
+ // difference was the V1.0.13+ env bundle (frame_rate=60,
+ // frame_generation=0, texture_detail=1, fewer pipeline workers)
+ // plus a rebuilt engine. Revert launch env to the proven V1.0.12
+ // set (resolution + original screen effects only, engine defaults
+ // for workers) and clear every later var explicitly so nothing
+ // inherited can re-enable it. Stability first; 60 fps tuning comes
+ // back one change at a time once launches are clean again.
+ for(const char*k:{"LARP_TEXTURE_DETAIL","LARP_PIPELINE_WORKERS",
+   "LARP_IN_WORLD_PIPELINE_WORKERS","LARP_LAZY_PIPELINES",
+   "LARP_PIPELINE_BANNER","LARP_HOST_RAM_FLOOR_MB","LARP_DRAW_SCALE",
+   "LARP_CROWD_DENSITY","LARP_TRAFFIC_DENSITY","LARP_REFLEX"})
+   SetEnvironmentVariableA(k,NULL);
  // Save is always preserved: data dir is never changed by integration.
  if(!g_dataDir.empty())SetEnvironmentVariableA("LARP_DATA_DIR",g_dataDir.c_str());
  {string cache=exeDir()+"\\cache";CreateDirectoryA(cache.c_str(),NULL);seedCache(cache);SetEnvironmentVariableA("LARP_CACHE_DIR",cache.c_str());}
@@ -341,8 +422,435 @@ static void openUpdatePage(){
  if(!g_updAvail)return;
  ShellExecuteA(NULL,"open",g_updUrl.c_str(),NULL,NULL,SW_SHOW);
 }
+// Minimal DEFLATE (RFC 1951) inflate + ZIP member extraction.
+// Written for the GTA VI MENA launcher runtime downloader: no zlib
+// dependency, stored + fixed/dynamic Huffman blocks, window 32K.
+
+struct Inflate {
+  const uint8_t* in; size_t inLen, inPos = 0;
+  uint32_t bitBuf = 0; int bitCnt = 0;
+  std::vector<uint8_t> out;
+  bool ok = true;
+  Inflate(const uint8_t* p, size_t n) : in(p), inLen(n) {}
+  int bits(int need) {
+    while (bitCnt < need) {
+      if (inPos >= inLen) { ok = false; return 0; }
+      bitBuf |= (uint32_t)in[inPos++] << bitCnt;
+      bitCnt += 8;
+    }
+    int v = (int)(bitBuf & ((1u << need) - 1));
+    bitBuf >>= need; bitCnt -= need;
+    return v;
+  }
+  struct Huff {
+    uint16_t counts[16] = {0};
+    std::vector<uint16_t> symbols;
+    bool build(const uint8_t* lengths, int n) {
+      memset(counts, 0, sizeof(counts));
+      for (int i = 0; i < n; i++) counts[lengths[i]]++;
+      if (counts[0] == n) return false;
+      int left = 1;
+      for (int len = 1; len < 16; len++) {
+        left <<= 1; left -= counts[len];
+        if (left < 0) return false;
+      }
+      uint16_t offs[16] = {0};
+      for (int len = 1; len < 15; len++) offs[len + 1] = offs[len] + counts[len];
+      symbols.assign(n, 0);
+      for (int i = 0; i < n; i++)
+        if (lengths[i]) symbols[offs[lengths[i]]++] = (uint16_t)i;
+      return true;
+    }
+  };
+  int decode(const Huff& h) {
+    int code = 0, first = 0, index = 0;
+    for (int len = 1; len < 16; len++) {
+      code |= bits(1);
+      if (!ok) return -1;
+      int count = h.counts[len];
+      if (code - first < count) return h.symbols[index + (code - first)];
+      index += count; first = (first + count) << 1; code <<= 1;
+    }
+    ok = false; return -1;
+  }
+  bool block(const Huff& lit, const Huff& dist) {
+    static const int lenBase[] = {3,4,5,6,7,8,9,10,11,13,15,17,19,23,27,31,35,43,51,59,67,83,99,115,131,163,195,227,258};
+    static const int lenExtra[] = {0,0,0,0,0,0,0,0,1,1,1,1,2,2,2,2,3,3,3,3,4,4,4,4,5,5,5,5,0};
+    static const int distBase[] = {1,2,3,4,5,7,9,13,17,25,33,49,65,97,129,193,257,385,513,769,1025,1537,2049,3073,4097,6145,8193,12289,16385,24577};
+    static const int distExtra[] = {0,0,0,0,1,1,2,2,3,3,4,4,5,5,6,6,7,7,8,8,9,9,10,10,11,11,12,12,13,13};
+    for (;;) {
+      int sym = decode(lit);
+      if (!ok || sym < 0) return false;
+      if (sym < 256) { out.push_back((uint8_t)sym); continue; }
+      if (sym == 256) return true;
+      sym -= 257;
+      if (sym >= 29) { ok = false; return false; }
+      int len = lenBase[sym] + (lenExtra[sym] ? bits(lenExtra[sym]) : 0);
+      int dsym = decode(dist);
+      if (!ok || dsym < 0 || dsym >= 30) return false;
+      int d = distBase[dsym] + (distExtra[dsym] ? bits(distExtra[dsym]) : 0);
+      if (!ok || d > (int)out.size()) return false;
+      size_t from = out.size() - d;
+      for (int i = 0; i < len; i++) out.push_back(out[from + i]);
+    }
+  }
+  bool run(size_t expected) {
+    out.reserve(expected);
+    for (;;) {
+      int last = bits(1), type = bits(2);
+      if (!ok) return false;
+      if (type == 0) {
+        bitBuf = 0; bitCnt = 0;
+        if (inPos + 4 > inLen) return false;
+        int len = in[inPos] | (in[inPos + 1] << 8);
+        int nlen = in[inPos + 2] | (in[inPos + 3] << 8);
+        inPos += 4;
+        if (len != (nlen ^ 0xFFFF) || inPos + len > inLen) return false;
+        out.insert(out.end(), in + inPos, in + inPos + len);
+        inPos += len;
+      } else if (type == 1 || type == 2) {
+        Huff lit, dist;
+        if (type == 1) {
+          uint8_t ll[288], dd[32];
+          for (int i = 0; i < 144; i++) ll[i] = 8;
+          for (int i = 144; i < 256; i++) ll[i] = 9;
+          for (int i = 256; i < 280; i++) ll[i] = 7;
+          for (int i = 280; i < 288; i++) ll[i] = 8;
+          for (int i = 0; i < 32; i++) dd[i] = 5;
+          if (!lit.build(ll, 288) || !dist.build(dd, 32)) return false;
+        } else {
+          int hlit = bits(5) + 257, hdist = bits(5) + 1, hclen = bits(4) + 4;
+          static const int order[] = {16,17,18,0,8,7,9,6,10,5,11,4,12,3,13,2,14,1,15};
+          uint8_t cl[19] = {0};
+          for (int i = 0; i < hclen; i++) cl[order[i]] = (uint8_t)bits(3);
+          Huff ch;
+          if (!ok || !ch.build(cl, 19)) return false;
+          uint8_t lengths[288 + 32] = {0};
+          int total = hlit + hdist;
+          for (int i = 0; i < total;) {
+            int sym = decode(ch);
+            if (!ok || sym < 0) return false;
+            if (sym < 16) lengths[i++] = (uint8_t)sym;
+            else if (sym == 16) {
+              if (i == 0) return false;
+              int rep = 3 + bits(2);
+              uint8_t prev = lengths[i - 1];
+              while (rep-- > 0) { if (i >= total) return false; lengths[i++] = prev; }
+            } else if (sym == 17) {
+              int rep = 3 + bits(3);
+              while (rep-- > 0) { if (i >= total) return false; lengths[i++] = 0; }
+            } else {
+              int rep = 11 + bits(7);
+              while (rep-- > 0) { if (i >= total) return false; lengths[i++] = 0; }
+            }
+          }
+          if (!lit.build(lengths, hlit) || !dist.build(lengths + hlit, hdist)) return false;
+        }
+        if (!block(lit, dist)) return false;
+      } else return false;
+      if (last) break;
+    }
+    return ok && out.size() == expected;
+  }
+};
+
+// Extract one member from a ZIP archive held in memory (central
+// directory scan; stored or deflate; zip64 sizes in extra field).
+static bool zipExtract(const std::vector<uint8_t>& zip, const std::string& member,
+                       std::vector<uint8_t>& out) {
+  auto rd16 = [&](size_t p) -> uint32_t {
+    return p + 2 <= zip.size() ? zip[p] | (zip[p + 1] << 8) : 0; };
+  auto rd32 = [&](size_t p) -> uint32_t {
+    return p + 4 <= zip.size() ? (uint32_t)zip[p] | ((uint32_t)zip[p + 1] << 8) |
+      ((uint32_t)zip[p + 2] << 16) | ((uint32_t)zip[p + 3] << 24) : 0; };
+  auto rd64 = [&](size_t p) -> uint64_t {
+    uint64_t v = 0; for (int i = 7; i >= 0; i--) v = (v << 8) | (p + i < zip.size() ? zip[p + i] : 0);
+    return v; };
+  if (zip.size() < 22) return false;
+  // find End Of Central Directory
+  size_t eocd = SIZE_MAX;
+  size_t scan = zip.size() > 65557 ? zip.size() - 65557 : 0;
+  for (size_t p = zip.size() - 22 + 1; p-- > scan;) {
+    if (rd32(p) == 0x06054b50) { eocd = p; break; }
+  }
+  if (eocd == SIZE_MAX) return false;
+  uint64_t cdSize = rd32(eocd + 12), cdOff = rd32(eocd + 16);
+  if (cdSize == 0xFFFFFFFF || cdOff == 0xFFFFFFFF) {
+    // zip64 locator sits right before the EOCD
+    if (eocd < 20 || rd32(eocd - 20) != 0x07064b50) return false;
+    uint64_t z64 = rd64(eocd - 20 + 8);
+    if (rd32((size_t)z64) != 0x06064b50) return false;
+    cdSize = rd64((size_t)z64 + 40); cdOff = rd64((size_t)z64 + 48);
+  }
+  size_t p = (size_t)cdOff, cdEnd = (size_t)(cdOff + cdSize);
+  if (cdEnd > zip.size()) return false;
+  while (p + 46 <= cdEnd && rd32(p) == 0x02014b50) {
+    uint32_t method = rd16(p + 10);
+    uint64_t compSize = rd32(p + 20), rawSize = rd32(p + 24);
+    uint32_t nameLen = rd16(p + 28), extraLen = rd16(p + 30), commentLen = rd16(p + 32);
+    uint64_t localOff = rd32(p + 42);
+    std::string name((const char*)&zip[p + 46], nameLen);
+    // zip64 extra: raw, comp, local offset in that order when 0xFFFFFFFF
+    size_t ep = p + 46 + nameLen, eEnd = ep + extraLen;
+    while (ep + 4 <= eEnd) {
+      uint32_t tag = rd16(ep), sz = rd16(ep + 2);
+      if (tag == 0x0001) {
+        size_t q = ep + 4;
+        if (rawSize == 0xFFFFFFFF) { rawSize = rd64(q); q += 8; }
+        if (compSize == 0xFFFFFFFF) { compSize = rd64(q); q += 8; }
+        if (localOff == 0xFFFFFFFF) { localOff = rd64(q); q += 8; }
+      }
+      ep += 4 + sz;
+    }
+    if (name == member) {
+      size_t lp = (size_t)localOff;
+      if (lp + 30 > zip.size() || rd32(lp) != 0x04034b50) return false;
+      size_t dataOff = lp + 30 + rd16(lp + 26) + rd16(lp + 28);
+      if (dataOff + compSize > zip.size() || rawSize > 512ull * 1024 * 1024) return false;
+      if (method == 0) {
+        out.assign(zip.begin() + dataOff, zip.begin() + dataOff + (size_t)compSize);
+        return out.size() == rawSize;
+      }
+      if (method != 8) return false;
+      Inflate inf(&zip[dataOff], (size_t)compSize);
+      if (!inf.run((size_t)rawSize)) return false;
+      out = std::move(inf.out);
+      return true;
+    }
+    p += 46 + nameLen + extraLen + commentLen;
+  }
+  return false;
+}
+
+
+// ---------- runtime downloader (like Vodka's Downloads page) ----------
+// Official sources only, every archive pin and every installed file
+// verified by SHA-256 before it is moved into engine\. Nothing is
+// installed on a hash mismatch. Manifest mirrors Vodka v0.7.0
+// launcher/src-tauri/src/runtimes.rs (same URLs and pins).
+struct RtMember{const char*name;const char*inArchive;const char*sha;};
+struct RtPackage{const char*id;const char*title;const char*detail;const char*folder;
+ const char*url;const char*pin;bool files;vector<RtMember> members;};
+static vector<RtPackage> rtPackages(){
+ return {
+  {"agility","Direct3D 12 Agility SDK 1.620.2","Microsoft Direct3D 12 runtime.","D3D12",
+   "https://api.nuget.org/v3-flatcontainer/microsoft.direct3d.d3d12/1.620.2/microsoft.direct3d.d3d12.1.620.2.nupkg","",false,
+   {{"D3D12Core.dll","build/native/bin/x64/D3D12Core.dll","70a6d47d335b4a15180544c01a35b84474522a369dc582d85fe057313a3aeaa0"},
+    {"LICENSE.txt","LICENSE.txt","c30b054818f141f016901bbb6260069bed3bdb0ee30bbad52f389258ec1a50af"}}},
+  {"sdl","SDL3 3.4.20","Window and controller support.","",
+   "https://github.com/libsdl-org/SDL/releases/download/release-3.4.20/SDL3-3.4.20-win32-x64.zip","",false,
+   {{"SDL3.dll","SDL3.dll","66844f10251cc1c10619ed5d8e4e3224f564900ee6d69ba87d63de782addae40"},
+    {"sdl3-license.txt","LICENSE.txt","1c040b8271b37e5076359f8fd54240e371114112924d2df81ef87c7d6a1dfdfd"}}},
+  {"dlss","NVIDIA DLSS 310.9.16","DLSS upscaling for GeForce RTX.","dlss",
+   "https://github.com/NVIDIA/DLSS/raw/9981c6350dc58c0ce21f024fd65e31e851c31689/lib/Windows_x86_64/rel","",true,
+   {{"nvngx_dlss.dll","","d00b5b0ab29c3ca101b70c3a5ecb3a01b7ef33766a3383a28a18623083e6123e"}}},
+  {"dlss-rr","NVIDIA DLSS Ray Reconstruction","Denoises ray tracing. Needs nvngx_dlssd.dll.","dlss",
+   "https://github.com/NVIDIA/DLSS/raw/9981c6350dc58c0ce21f024fd65e31e851c31689/lib/Windows_x86_64/rel","",true,
+   {{"nvngx_dlssd.dll","","b49435ae346f227feafe7bbe937d88277ea0ee7323975ec06488f377fdb46cee"}}},
+  {"streamline","NVIDIA Streamline 2.14.16","DLSS frame generation + Reflex.","streamline",
+   "https://github.com/NVIDIA-RTX/Streamline/releases/download/v2.14.16/streamline-sdk-v2.14.16.zip",
+   "32041e51db0cab709a271b72a352281b690c2abbd669a827809401a5dd23956b",false,
+   {{"sl.interposer.dll","bin/x64/sl.interposer.dll","b1d7395aebd7b9722841d64dcf7433680020b6a8e421f851c16d5ba0c2182edf"},
+    {"sl.common.dll","bin/x64/sl.common.dll","38eea3b4209afc455636ea372b5933d65fcc13becec6c84d101dcfc4d8648f75"},
+    {"sl.dlss_g.dll","bin/x64/sl.dlss_g.dll","3ed9538df724993bea8a050195a6a78b9c8c8a566d5b05ade477aab3c390e90f"},
+    {"sl.reflex.dll","bin/x64/sl.reflex.dll","443577e869352436ff7ec8f4d9c90418d3e95368436ce219261e0f4f07a38122"},
+    {"sl.pcl.dll","bin/x64/sl.pcl.dll","5698c38e722318681f215c9fe68e45b9bedd51378acc699d8eee26e961e57770"},
+    {"nvngx_dlssg.dll","bin/x64/nvngx_dlssg.dll","8d59d49b36410dd6b62fef2503a5871d347415bd85d943fa0848563a95dd50c7"}}},
+  {"fsr","AMD FidelityFX 2.4.0","FSR upscaling and 2x frame generation.","fsr",
+   "https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/raw/7539ae8b6568ad29ed78a753404351daf3b5cca7/Kits/FidelityFX/signedbin","",true,
+   {{"amd_fidelityfx_loader_dx12.dll","","e2191d3c0828be45eb8affd4e3ec0378f2293adc345b772a7170edcf3b021ecb"},
+    {"amd_fidelityfx_upscaler_dx12.dll","","aad4fccccb29084a655f9a4f9f613bd22c8c03fb4a0f8840148cc6543b4ccace"},
+    {"amd_fidelityfx_framegeneration_dx12.dll","","e6843252f58b0341a0d80f6a20bc0d840643ee95bc48c22cac08745344577bb6"}}},
+  {"xess","Intel XeSS 3.0.2","XeSS upscaling and frame generation.","xess",
+   "https://github.com/intel/xess/releases/download/v3.0.2/XeSS_SDK_3.0.2.zip",
+   "88b8a373f30e33f3558a77a93e634f11b8132fc3047ea1a8edeead32b8471990",false,
+   {{"libxess.dll","bin/libxess.dll","251659dd84a3e84de67c886a4186e01f3eca49b00641906fe38bb6b807e5d5b7"},
+    {"libxess_fg.dll","bin/libxess_fg.dll","ec5e0c65e075570c6ede72618bb666d0be0c2e10b2ea9762c0fe8cb8e375ab27"},
+    {"libxell.dll","bin/libxell.dll","d2030dcd694fda8f2ec7e044b13e6db8f0b56d4ba9113a5efad334e3f3ded8c7"},
+    {"LICENSE.txt","LICENSE.txt","784be42c39a4a4d03cf85d88e15e59d75828fca773ce45b8dbfffbd7eaf208df"}}},
+  {"dlss-int8","DLSS INT8 Accelerator 0.4.3","For RTX 20/30 only. Not needed on RTX 50.","dlss-int8",
+   "https://github.com/sdli1995/dlssg_for_sm86/releases/download/0.4.3-bugfix2/dlssg-release-0.4.3-bugfix2-x64.zip",
+   "032735c063d372d52961ca4583d449fa2f800be74d5d6373da3ee9b574bc0860",false,
+   {{"dlssg_sm86.dll","version.dll","898190fe1521027cd6b3a2a881a2558a993be7dbf9c94ec90c6128e36f634a56"},
+    {"dlssg_sm86\\backend\\sm86_backend.dll","dlssg_sm86/backend/sm86_backend.dll","2e73ff16db16cf75bd9aecfdbe918520c112db4595572602bab0be311e472fdb"},
+    {"dlssg_sm86\\kernels\\fg_kernels.dll","dlssg_sm86/kernels/fg_kernels.dll","1b98a185873edefbfac0fbc2874b1da85289b84c963d340f87c7cc5e7eaff7b3"},
+    {"dlssg_sm86\\runtime\\nvngx_dlssg.dll","dlssg_sm86/runtime/nvngx_dlssg.dll","cadee1aa6db3907babdc3285da2aebc4553d92b89c38ba3eae8abd8bba1bea72"},
+    {"dlssg_sm86\\sr\\nvngx_dlss.dll","dlssg_sm86/sr/nvngx_dlss.dll","858ccff96360c3098db9264cd6f13d04a027e09b6ce7ad5bbc297570e824b4f2"},
+    {"dlssg_sm86\\sr\\sr_kernels.dll","dlssg_sm86/sr/sr_kernels.dll","da77fb2ee39137145545511b68a179c85942b32615ddc615dcc4807a9c48801c"},
+    {"dlssg_sm86\\rr\\nvngx_dlssd.dll","dlssg_sm86/rr/nvngx_dlssd.dll","8be37e0da7a04852a84e45315f7d231ca59a3c3c71f6b4ea9680e883966b3cbf"},
+    {"dlssg_sm86\\rr\\rr_kernels.dll","dlssg_sm86/rr/rr_kernels.dll","66450c1e516c8341323adb95eb4b872b8165ee6bec0edc0c7919368c94d4cc7a"},
+    {"THIRD_PARTY_NOTICES.txt","THIRD_PARTY_NOTICES.txt","4963071aad4988b4b2323a35eb36ae0fbb23faba3d50be03cf0d85313f5206b9"}}},
+  {"mfg","Universal MFG-Unlocker 1.7.3","For RTX 20/30/40 only. Not needed on RTX 50.","mfg",
+   "https://github.com/dashdogy/MFG-Unlocker/releases/download/v1.7.3/MFGUnlocker-v1.7.3.zip",
+   "004a22747fd00aa0ea906b5d9a6f2f7ef35578631b7f3849da73cba811cd1222",false,
+   {{"MFGUnlocker.dll","MFGUnlocker.dll","ae31d1d40ad47c017e7a61c94b40ee828475ebc544bf4a84711c70b7fa46db7c"}}},
+ };
+}
+// state: 0 unknown, 1 installed (hash verified), 2 missing, 3 busy, 4 error
+struct RtState{volatile int state=0;volatile int pct=-1;string msg;};
+static vector<RtState> g_rt(9);
+static volatile bool g_rtBusy=false,g_rtScanned=false;
+static CRITICAL_SECTION g_rtLock;
+static void rtSet(int i,int state,int pct,const string&msg){
+ EnterCriticalSection(&g_rtLock);
+ g_rt[i].state=state;g_rt[i].pct=pct;g_rt[i].msg=msg;
+ LeaveCriticalSection(&g_rtLock);
+ if(g_h)InvalidateRect(g_h,NULL,FALSE);
+}
+static string rtDest(const RtPackage&p,const RtMember&m){
+ string d=engineDir();
+ if(p.folder[0])d+="\\"+string(p.folder);
+ return d+"\\"+m.name;
+}
+static void mkDirs(string path){ // create every parent folder of a file path
+ size_t i=0;
+ while((i=path.find('\\',i))!=string::npos){CreateDirectoryA(path.substr(0,i).c_str(),NULL);i++;}
+}
+static bool rtInstalled(const RtPackage&p){
+ for(auto&m:p.members){
+   string d=rtDest(p,m);
+   if(!exists(d))return false;
+   string h=sha256File(d);
+   string want=m.sha;for(auto&c:want)c=tolower((unsigned char)c);
+   if(h!=want)return false;
+ }
+ return true;
+}
+static DWORD WINAPI rtScanThread(LPVOID){
+ auto pkgs=rtPackages();
+ for(int i=0;i<(int)pkgs.size();i++){
+   if(g_rt[i].state==3)continue;
+   rtSet(i,rtInstalled(pkgs[i])?1:2,-1,"");
+ }
+ g_rtScanned=true;if(g_h)InvalidateRect(g_h,NULL,FALSE);
+ return 0;
+}
+static void rtLockInit(){static bool init=false;if(!init){InitializeCriticalSection(&g_rtLock);init=true;}}
+static void rtScan(){rtLockInit();CreateThread(NULL,0,rtScanThread,NULL,0,NULL);}
+// Download url to a memory buffer with progress (official HTTPS only).
+static bool rtDownload(int idx,const string&url,vector<unsigned char>&out,string&err){
+ HINTERNET net=InternetOpenA("GTA-VI-MENA-Runtimes",INTERNET_OPEN_TYPE_PRECONFIG,NULL,NULL,0);
+ if(!net){err="No connection";return false;}
+ string headers="User-Agent: GTA-VI-MENA\r\n";
+ HINTERNET req=InternetOpenUrlA(net,url.c_str(),headers.c_str(),(DWORD)headers.size(),
+   INTERNET_FLAG_RELOAD|INTERNET_FLAG_NO_CACHE_WRITE|INTERNET_FLAG_SECURE,0);
+ if(!req){InternetCloseHandle(net);err="Download failed - check connection";return false;}
+ DWORD code=0,sz=sizeof(code);
+ HttpQueryInfoA(req,HTTP_QUERY_STATUS_CODE|HTTP_QUERY_FLAG_NUMBER,&code,&sz,NULL);
+ if(code!=200){InternetCloseHandle(req);InternetCloseHandle(net);
+   err="Server answered "+to_string(code);return false;}
+ DWORD total=0;sz=sizeof(total);
+ HttpQueryInfoA(req,HTTP_QUERY_CONTENT_LENGTH|HTTP_QUERY_FLAG_NUMBER,&total,&sz,NULL);
+ unsigned char buf[262144];DWORD rd=0;long long got=0;int lastPct=-1;
+ while(InternetReadFile(req,buf,sizeof(buf),&rd)&&rd){
+   out.insert(out.end(),buf,buf+rd);got+=rd;
+   if(got>512ll*1024*1024){err="File too large";InternetCloseHandle(req);InternetCloseHandle(net);return false;}
+   if(total){int pct=(int)(got*100/total);
+     if(pct!=lastPct){lastPct=pct;
+       char mb[96];sprintf(mb,"Downloading %.0f / %.0f MB",got/1048576.0,total/1048576.0);
+       rtSet(idx,3,pct,mb);}}
+ }
+ InternetCloseHandle(req);InternetCloseHandle(net);
+ if(total&&got!=(long long)total){err="Download incomplete - try again";return false;}
+ return true;
+}
+static string sha256Mem(const vector<unsigned char>&data){
+ BCRYPT_ALG_HANDLE alg=NULL;BCRYPT_HASH_HANDLE hash=NULL;
+ if(BCryptOpenAlgorithmProvider(&alg,BCRYPT_SHA256_ALGORITHM,NULL,0)!=0)return "";
+ DWORD objLen=0,cb=0;
+ BCryptGetProperty(alg,BCRYPT_OBJECT_LENGTH,(PUCHAR)&objLen,sizeof(objLen),&cb,0);
+ vector<BYTE> obj(objLen);
+ if(BCryptCreateHash(alg,&hash,obj.data(),objLen,NULL,0,0)!=0){BCryptCloseAlgorithmProvider(alg,0);return "";}
+ size_t off=0;
+ while(off<data.size()){size_t n=min<size_t>(data.size()-off,1<<20);
+   BCryptHashData(hash,(PUCHAR)data.data()+off,(DWORD)n,0);off+=n;}
+ BYTE dig[32];BCryptFinishHash(hash,dig,32,0);
+ BCryptDestroyHash(hash);BCryptCloseAlgorithmProvider(alg,0);
+ char hex[65];for(int i=0;i<32;i++)sprintf(hex+i*2,"%02x",dig[i]);hex[64]=0;
+ return hex;
+}
+static bool writeFileAtomic(const string&dest,const vector<unsigned char>&data){
+ mkDirs(dest);
+ string tmp=dest+".mena-tmp";
+ HANDLE fh=CreateFileA(tmp.c_str(),GENERIC_WRITE,0,NULL,CREATE_ALWAYS,0,NULL);
+ if(fh==INVALID_HANDLE_VALUE)return false;
+ size_t off=0;bool ok=true;
+ while(off<data.size()){DWORD wr=0;
+   if(!WriteFile(fh,data.data()+off,(DWORD)min<size_t>(data.size()-off,1<<20),&wr,NULL)||!wr){ok=false;break;}
+   off+=wr;}
+ CloseHandle(fh);
+ if(!ok){DeleteFileA(tmp.c_str());return false;}
+ if(!MoveFileExA(tmp.c_str(),dest.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH)){
+   DeleteFileA(tmp.c_str());return false;}
+ return true;
+}
+static bool rtInstallOne(int idx){
+ auto pkgs=rtPackages();const RtPackage&p=pkgs[idx];
+ rtSet(idx,3,0,"Downloading...");
+ vector<pair<string,vector<unsigned char>>> staged; // dest, bytes
+ string err;
+ if(p.files){
+   for(auto&m:p.members){
+     vector<unsigned char> data;
+     if(!rtDownload(idx,string(p.url)+"/"+m.name,data,err)){rtSet(idx,4,-1,err);return false;}
+     rtSet(idx,3,100,"Verifying...");
+     string want=m.sha;for(auto&c:want)c=tolower((unsigned char)c);
+     if(sha256Mem(data)!=want){rtSet(idx,4,-1,"Hash mismatch - not installed");return false;}
+     staged.push_back({rtDest(p,m),move(data)});
+   }
+ }else{
+   vector<unsigned char> zip;
+   if(!rtDownload(idx,p.url,zip,err)){rtSet(idx,4,-1,err);return false;}
+   rtSet(idx,3,100,"Verifying...");
+   if(p.pin[0]){
+     string want=p.pin;for(auto&c:want)c=tolower((unsigned char)c);
+     if(sha256Mem(zip)!=want){rtSet(idx,4,-1,"Archive hash mismatch - not installed");return false;}
+   }
+   for(auto&m:p.members){
+     vector<unsigned char> data;
+     if(!zipExtract(zip,m.inArchive,data)){rtSet(idx,4,-1,string("Missing in archive: ")+m.inArchive);return false;}
+     string want=m.sha;for(auto&c:want)c=tolower((unsigned char)c);
+     if(sha256Mem(data)!=want){rtSet(idx,4,-1,"Hash mismatch - not installed");return false;}
+     staged.push_back({rtDest(p,m),move(data)});
+   }
+ }
+ rtSet(idx,3,100,"Installing...");
+ for(auto&s:staged){
+   if(!writeFileAtomic(s.first,s.second)){
+     rtSet(idx,4,-1,"Could not write file - close the game first");return false;}
+ }
+ rtSet(idx,1,-1,"Installed");
+ return true;
+}
+struct RtJob{int idx;}; // idx -1 = all missing
+static DWORD WINAPI rtInstallThread(LPVOID lp){
+ int idx=((RtJob*)lp)->idx;delete (RtJob*)lp;
+ if(idx>=0)rtInstallOne(idx);
+ else{
+   auto pkgs=rtPackages();
+   for(int i=0;i<(int)pkgs.size();i++){
+     // skip the RTX 20/30/40-only packs in "download all": this card
+     // (RTX 50) does not need them and they must stay off.
+     string id=pkgs[i].id;
+     if(id=="dlss-int8"||id=="mfg")continue;
+     if(g_rt[i].state==1)continue;
+     rtInstallOne(i);
+   }
+ }
+ g_rtBusy=false;
+ toast("Runtimes updated");
+ if(g_h)InvalidateRect(g_h,NULL,FALSE);
+ return 0;
+}
+static void rtInstall(int idx){
+ if(g_rtBusy){toast("A runtime download is already running");return;}
+ if(g_running){toast("Close the game first");return;}
+ g_rtBusy=true;
+ CreateThread(NULL,0,rtInstallThread,new RtJob{idx},0,NULL);
+}
+
 static void play(){launchDirect("run \""+gameExe()+"\" --execute --console series-s");}
-static void warmup(){g_warmT=GetTickCount();launchDirect("prepare-shaders \""+g_gameDir+"\" --pipelines",false);toast("Warming up shaders...");}
+static void warmup(){g_warmT=GetTickCount();launchDirect("prepare-shaders \""+g_gameDir+"\" --prepare-mode fast",false);toast("Warming up shaders...");}
 
 // ---------- drawing ----------
 const float UI_SCALE=0.88f; // slightly smaller UI elements overall
@@ -529,6 +1037,16 @@ static void drawPanel(Graphics&g,float x,float y,float sc,int bgA=128){
  else if(g_liveFps>0) sprintf(b,"FRAME TIME %.1f MS",1000.0/g_liveFps);
  else strcpy(b,"FRAME TIME -- MS");
  ptx(16,82,b,13,pMUT);
+ { // Frame generation status: real state from the engine log while
+   // running; before launch, whether the files + setting are ready.
+   string fg; Color fc;
+   if(g_running&&g_fgOn==1){fg="FG "+fgMult()+" ON";fc=C(110,245,160);}
+   else if(g_running&&g_fgOn==0){fg="FG OFF";fc=OV_AMBER;}
+   else if(!fgWanted()){fg="FG OFF";fc=pDIM;}
+   else if(existsCached(engineDir()+"\\streamline\\sl.interposer.dll")&&existsCached(engineDir()+"\\dlss\\nvngx_dlss.dll")){fg="FG "+fgMult()+" READY";fc=C(110,245,160);}
+   else{fg="FG MISSING FILES";fc=OV_AMBER;}
+   ptx(w-16-tw(g,fg,13,true),82,fg,13,fc);
+ }
  float gx=16,gy=100,gw=w-32,gh=38;
  rr(g,gx,gy,gw,gh,6,C(10,16,28,max(40,bgA*55/100)),C(32,46,70,180));
  // live frame-time (ms) history: 240 samples @33ms, fractional scroll
@@ -647,10 +1165,10 @@ static void draw(HWND hwnd){
  tx(g,124,42,"GTA VI",27,WT,true);
  tx(g,124,76,"M E N A",17,TEAL,true);
  // top floating nav pill
- const char*nav[]={"PLAY","WARM-UP","MODS","SETTINGS"};
- float navW=620,navX=W-navW-330,navY=30;
+ const char*nav[]={"PLAY","WARM-UP","MODS","SETTINGS","RUNTIMES"};
+ float navW=770,navX=W-navW-330,navY=30;
  rr(g,navX,navY,navW,56,28,GLASS,GLINE);
- for(int i=0;i<4;i++){
+ for(int i=0;i<5;i++){
    float x=navX+14+i*150,hv=hov(100+i);
    if(g_page==i)rr(g,x,navY+9,138,38,19,CORAL,C(0,0,0,0));
    else if(hv>0.02f)rr(g,x,navY+9,138,38,19,C(255,255,255,(int)(26*hv)),C(0,0,0,0));
@@ -927,6 +1445,43 @@ static void draw(HWND hwnd){
      btn(g,sx+sw2-232,uy+19,208,48,g_updChecking?"Checking...":"Check for updates",601,1,!g_updChecking);
    }
  }
+
+ if(g_page==4){
+   tx(g,54,190+rise,"RUNTIME",56,WT,true);tx(g,54,256+rise,"FILES.",56,TEAL,true);
+   tx(g,56,340+rise,"Downloaded from official sources,",20,ML);
+   tx(g,56,370+rise,"hash-verified, installed beside",20,ML);
+   tx(g,56,400+rise,"the engine. Like Vodka.",20,ML);
+   btn(g,56,448,300,54,g_rtBusy?"Downloading...":"Download all missing",720,12,true);
+   btn(g,56,518,300,48,"Check installed",721,19);
+   tx(g,56,596,"INT8 / MFG are for RTX 20/30/40.",13.5f,DL);
+   tx(g,56,620,"Your RTX 50 does not need them.",13.5f,DL);
+   auto pkgs=rtPackages();
+   float gx=W*0.34f,gy=132,gw=(W-gx-54-18)/2,gh=150;
+   for(int i=0;i<(int)pkgs.size();i++){
+     float x=gx+(i%2)*(gw+18),y=gy+(i/2)*(gh+14),hv2=hov(730+i);
+     rr(g,x,y,gw,gh,22,mixc(C(10,19,32,238),C(14,27,44,242),hv2),GLINE);
+     tx(g,x+22,y+16,pkgs[i].title,16.5f,WT,true);
+     tx(g,x+22,y+44,pkgs[i].detail,13,ML);
+     string fold=string("engine\\")+(pkgs[i].folder[0]?pkgs[i].folder:".");
+     tx(g,x+22,y+68,fold,12.5f,DL);
+     int st=g_rt[i].state;string msg;
+     EnterCriticalSection(&g_rtLock);msg=g_rt[i].msg;LeaveCriticalSection(&g_rtLock);
+     const char*badge=st==1?"INSTALLED":st==2?"MISSING":st==3?"WORKING":st==4?"ERROR":"CHECKING";
+     Color bc=st==1?C(168,230,184):st==4?C(255,150,150):AMBER;
+     rr(g,x+22,y+96,118,24,7,st==1?C(40,70,55):C(58,42,20),C(0,0,0,0));
+     tx(g,x+22+(118-tw(g,badge,11.5f,true))/2,y+100,badge,11.5f,bc,true);
+     if(st==3&&g_rt[i].pct>=0){
+       rr(g,x+152,y+104,gw-152-22,8,4,C(255,255,255,24),C(0,0,0,0));
+       rr(g,x+152,y+104,(gw-152-22)*max(0,min(100,(int)g_rt[i].pct))/100.0f,8,4,TEAL,C(0,0,0,0));
+       tx(g,x+152,y+82,msg,12.5f,ML);
+     }else if(!msg.empty()&&st==4){
+       string m=msg;if(m.size()>44)m=m.substr(0,44);
+       tx(g,x+152,y+100,m,12.5f,C(255,150,150));
+     }else{
+       btn(g,x+gw-176,y+92,154,40,st==1?"Reinstall":"Download",700+i,12,st!=1);
+     }
+   }
+ }
  // bottom dock: big circular PLAY + action chips
  rr(g,44,dockY,W-88,104,34,C(10,19,32,228),GLINE);
  float hvP=hov(200),pr=(g_press==200)?2.f:0;
@@ -993,7 +1548,7 @@ static void setPage(int p){if(p!=g_page){g_page=p;g_pageT=GetTickCount();save();
 static void click(int x,int y){
  for(int hi=(int)g_hits.size()-1;hi>=0;hi--){auto&h=g_hits[hi];if(x>=h.x&&x<h.x+h.w&&y>=h.y&&y<h.y+h.h){
    int id=h.id;g_press=id;
-   if(id>=100&&id<104)setPage(id-100);
+   if(id>=100&&id<105){setPage(id-100);if(id==104&&!g_rtScanned)rtScan();}
    else if(id==120)toast("One game library - GTA VI is ready");
    else if(id==130){g_searchFocus=true;if(g_page!=0)setPage(0);}
    else if(id==131||id==132)toast("Nothing new right now");
@@ -1013,6 +1568,9 @@ static void click(int x,int y){
      string*dst=id==360?&g_runtimeDir:(id==361?&g_gameDir:(id==362?&g_dataDir:&g_cacheDir));
      string d=pickFolder("Select folder");if(!d.empty()){*dst=d;save();toast("Folder saved");}
    }
+   else if(id>=700&&id<709)rtInstall(id-700);
+   else if(id==720)rtInstall(-1);
+   else if(id==721){rtScan();toast("Checking runtimes...");}
    else if(id==600)openUpdatePage();
    else if(id==601){checkUpdates();toast("Checking for updates...");}
    else if(id==370){ShellExecuteA(NULL,"open",g_dataDir.c_str(),NULL,NULL,SW_SHOW);}
@@ -1117,7 +1675,7 @@ static LRESULT CALLBACK wndproc(HWND h,UINT m,WPARAM w,LPARAM l){
  return DefWindowProcA(h,m,w,l);
 }
 static Image* loadBanner(HINSTANCE hi){
- HRSRC r=FindResourceA(hi,MAKEINTRESOURCEA(101),RT_RCDATA);
+ HRSRC r=FindResourceA(hi,MAKEINTRESOURCEA(101),MAKEINTRESOURCEA(10));
  if(!r)return NULL;
  DWORD sz=SizeofResource(hi,r);
  HGLOBAL hg=LoadResource(hi,r);void*data=LockResource(hg);
@@ -1225,7 +1783,31 @@ static void sampleStats(bool heavy){
    if(tc.fps>0){g_liveFps=tc.fps;g_liveMs=tc.ms;}
  }
  static DWORD lastLog=0;
- if(g_running&&g_liveFps<0&&GetTickCount()-lastLog>=250){lastLog=GetTickCount();
+ if(!g_running)g_fgOn=-1;
+ if(g_running&&GetTickCount()-lastLog>=1000){lastLog=GetTickCount();
+   // Frame generation real state from the engine log (last verdict wins)
+   string lp=exeDir()+"\\gta-vi-mena.log";
+   HANDLE fh=CreateFileA(lp.c_str(),GENERIC_READ,FILE_SHARE_READ|FILE_SHARE_WRITE,NULL,OPEN_EXISTING,0,NULL);
+   if(fh!=INVALID_HANDLE_VALUE){
+     LARGE_INTEGER sz{};GetFileSizeEx(fh,&sz);
+     LONGLONG want=min<LONGLONG>(sz.QuadPart,262144);
+     if(want>0){LARGE_INTEGER off;off.QuadPart=sz.QuadPart-want;
+       SetFilePointerEx(fh,off,NULL,FILE_BEGIN);
+       string tail((size_t)want,' ');DWORD rd=0;
+       if(ReadFile(fh,&tail[0],(DWORD)want,&rd,NULL)&&rd){tail.resize(rd);
+         string low=tail;for(auto&ch:low)ch=tolower((unsigned char)ch);
+         size_t on=low.rfind("streamline: on; dlss frame generation");
+         size_t off2=low.rfind("no dlss frame generation");
+         size_t xon=low.rfind("xess frame generation is on");
+         if(on!=string::npos||xon!=string::npos){
+           size_t best=max(on==string::npos?0:on,xon==string::npos?0:xon);
+           g_fgOn=(off2==string::npos||best>off2)?1:0;
+         }else if(off2!=string::npos)g_fgOn=0;
+       }}
+     CloseHandle(fh);
+   }
+ }
+ if(g_running&&g_liveFps<0){
    string lp=exeDir()+"\\gta-vi-mena.log";
    HANDLE fh=CreateFileA(lp.c_str(),GENERIC_READ,FILE_SHARE_READ|FILE_SHARE_WRITE,NULL,OPEN_EXISTING,0,NULL);
    if(fh!=INVALID_HANDLE_VALUE){
@@ -1386,7 +1968,7 @@ static void initOverlay(HINSTANCE hi){
 // otherwise every value shows -- . Nothing is invented. 0-60 timing and
 // G are derived from consecutive real speed samples only.
 static HWND g_sp=NULL; static bool g_spOn=false,g_spDrag=false,g_spResize=false;
-static float g_mph=-1,g_gCur=-1,g_gMax60=-1,g_060=-1; static bool g_060run=false;
+static float g_mph=-1,g_mphDisp=-1,g_gCur=-1,g_gMax60=-1,g_060=-1; static bool g_060run=false;
 static void sampleSpeed(){
  static DWORD last=0,lastT=0; static float prev=-1;
  static float gHist[1800]; static DWORD gTime[1800]; static int gN=0;
@@ -1479,32 +2061,36 @@ static void drawSpeedo(Graphics&g,float sc){
  float cx=92,cy=92,r=76;
  Pen track(C(120,200,230,70),3.f);track.SetStartCap(LineCapRound);track.SetEndCap(LineCapRound);
  g.DrawArc(&track,cx-r,cy-r,r*2,r*2,150,240);
- float frac=g_mph>=0?max(0.f,min(1.f,g_mph/160.f)):0;
+ // Smooth numbers: ease the displayed speed toward the real sample so
+ // digits/needle glide instead of jumping every 100 ms sample.
+ if(g_mph>=0){if(g_mphDisp<0)g_mphDisp=g_mph;else g_mphDisp+=(g_mph-g_mphDisp)*0.35f;
+   if(fabsf(g_mph-g_mphDisp)<0.05f)g_mphDisp=g_mph;}else g_mphDisp=-1;
+ float frac=g_mphDisp>=0?max(0.f,min(1.f,g_mphDisp/160.f)):0;
  Pen arc(C(110,225,255),3.5f);arc.SetStartCap(LineCapRound);arc.SetEndCap(LineCapRound);
- if(g_mph>=0)g.DrawArc(&arc,cx-r,cy-r,r*2,r*2,150,240*frac);
- if(g_mph>=0){double a=(150+240*frac)*3.14159265/180.0;
+ if(g_mphDisp>=0)g.DrawArc(&arc,cx-r,cy-r,r*2,r*2,150,240*frac);
+ if(g_mphDisp>=0){double a=(150+240*frac)*3.14159265/180.0;
    Pen nd(OV_PINK,2.5f);
    g.DrawLine(&nd,(float)(cx+cos(a)*(r-12)),(float)(cy+sin(a)*(r-12)),
                   (float)(cx+cos(a)*(r-2)),(float)(cy+sin(a)*(r-2)));}
  char b[64];
- if(g_mph>=0)sprintf(b,"%.0f",g_mph);else strcpy(b,"--");
+ if(g_mphDisp>=0)sprintf(b,"%.0f",g_mphDisp);else strcpy(b,"--");
  ptx(cx-tw(g,b,52,true)/2,cy-38,b,52,C(255,255,255));
  ptx(cx-tw(g,"MPH",13,true)/2,cy+22,"MPH",13,C(205,218,238));
- ptx(196,42,"0-60 MPH",12,OV_PINK);
+ ptx(186,42,"0-60 MPH",12,OV_PINK);
  if(g_060>=0)sprintf(b,"%.2f s",g_060);else strcpy(b,"-- s");
- ptx(196,60,b,32,C(255,255,255));
- ptx(196,100,"TIMING",11,C(172,188,214));
+ ptx(186,60,b,28,C(255,255,255));
+ ptx(186,100,"TIMING",11,C(172,188,214));
  ptx(28,182,"CURRENT",11,C(205,218,238));
- ptx(128,182,"MAX / 60 SEC",11,C(205,218,238));
+ ptx(150,182,"MAX / 60 SEC",11,C(205,218,238));
  if(g_gCur>=0)sprintf(b,"%.2f G",g_gCur);else strcpy(b,"-- G");
  ptx(28,198,b,22,OV_GREEN);
  if(g_gMax60>=0)sprintf(b,"%.2f G",g_gMax60);else strcpy(b,"-- G");
- ptx(128,198,b,22,C(255,255,255));
+ ptx(150,198,b,22,C(255,255,255));
  g.Restore(st);
 }
 static void drawSpeedoWin(){
  if(!g_sp)return;
- int W=(int)(340*g_spScale),H=(int)(230*g_spScale);
+ int W=(int)(392*g_spScale),H=(int)(238*g_spScale);
  RECT wa{};SystemParametersInfoA(SPI_GETWORKAREA,0,&wa,0);
  int x=g_spPosX>-90000?g_spPosX:wa.left+18;
  int y=g_spPosY>-90000?g_spPosY:wa.bottom-H-18;
@@ -1548,9 +2134,13 @@ static LRESULT CALLBACK spProc(HWND h,UINT m,WPARAM w,LPARAM l){
    if(pt.x>=rc.right-30&&pt.y>=rc.bottom-30){g_spResize=true;SetCapture(h);return 0;}
    g_dragDX=pt.x-rc.left;g_dragDY=pt.y-rc.top;g_spDrag=true;SetCapture(h);return 0;}
  if(m==WM_MOUSEMOVE&&g_spResize){POINT pt;GetCursorPos(&pt);RECT rc;GetWindowRect(h,&rc);
-   g_spScale=max(0.45f,min(1.8f,(pt.x-rc.left)/340.f));drawSpeedoWin();return 0;}
+   g_spScale=max(0.45f,min(1.8f,(pt.x-rc.left)/392.f));drawSpeedoWin();return 0;}
  if(m==WM_MOUSEMOVE&&g_spDrag){POINT pt;GetCursorPos(&pt);
    g_spPosX=pt.x-g_dragDX;g_spPosY=pt.y-g_dragDY;
+   RECT wa{};SystemParametersInfoA(SPI_GETWORKAREA,0,&wa,0);
+   int W=(int)(392*g_spScale),H=(int)(238*g_spScale);
+   g_spPosX=max((int)wa.left,min(g_spPosX,(int)wa.right-W));
+   g_spPosY=max((int)wa.top,min(g_spPosY,(int)wa.bottom-H));
    SetWindowPos(h,HWND_TOPMOST,g_spPosX,g_spPosY,0,0,SWP_NOSIZE|SWP_NOACTIVATE);return 0;}
  if(m==WM_LBUTTONUP&&(g_spDrag||g_spResize)){g_spDrag=false;g_spResize=false;ReleaseCapture();save();drawSpeedoWin();return 0;}
  if(m==WM_LBUTTONDBLCLK){g_spPosX=-99999;g_spPosY=-99999;save();drawSpeedoWin();return 0;}
@@ -1574,7 +2164,7 @@ static void initSpeedo(HINSTANCE hi){
  wc.lpszClassName="GTAVIMENA_SP";wc.hCursor=LoadCursor(NULL,IDC_SIZEALL);
  RegisterClassA(&wc);
  g_sp=CreateWindowExA(WS_EX_LAYERED|WS_EX_TOPMOST|WS_EX_TOOLWINDOW|WS_EX_NOACTIVATE,
-   "GTAVIMENA_SP","",WS_POPUP,18,18,340,230,NULL,NULL,hi,NULL);
+   "GTAVIMENA_SP","",WS_POPUP,18,18,392,238,NULL,NULL,hi,NULL);
 }
 
 

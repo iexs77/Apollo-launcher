@@ -6,9 +6,9 @@
 
 ```sh
 x86_64-w64-mingw32-windres src/app.rc -O coff -o app.res
-x86_64-w64-mingw32-g++ -O2 -std=c++17 -mwindows -municode \
+x86_64-w64-mingw32-g++ -O2 -std=c++17 -mwindows \
   src/main.cpp app.res -o GTA-VI-MENA.exe \
-  -lgdiplus -lgdi32 -luser32 -lshell32 -lole32 -lpdh -ldxgi -lpsapi -lcomdlg32 -static -lwinhttp
+  -lgdiplus -lgdi32 -luser32 -lshell32 -lole32 -lpdh -ldxgi -lpsapi -lcomdlg32 -lwininet -lbcrypt -ldwmapi -static
 ```
 
 ## Integrated engine
