@@ -49,7 +49,6 @@ A modern, lightweight launcher for **GTA VI MENA** with a dark navy interface, m
 - **Light updates** — announcement-only; **View update** opens the GitHub Release. Only changed files ship.
 - **Your data is preserved** — existing save folder and shader cache are reused, never overwritten.
 
-
 ## Architecture
 
 ```mermaid
@@ -83,12 +82,6 @@ flowchart TD
     K -.-> L
     L --> M
 ```
-
-## Install
-
-1. Download the latest release and extract it — keep `engine/` beside the launcher.
-2. Open **RUNTIMES** and press **Download all missing**.
-3. Press **PLAY**. In game (Borderless), **F4** = performance panel, **F5** = speedometer.
 
 ## Updates
 
