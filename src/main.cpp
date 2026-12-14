@@ -67,7 +67,7 @@ static void setUpdProgress(int pct,const string&state){
 static float g_panelX=0,g_panelY=0,g_panelW=0,g_panelH=0;
 
 static Color C(int r,int g,int b,int a=255){return Color(a,r,g,b);}
-// Cleaner palette closer to modern launchers (Kelvaroq-style)
+// Cleaner palette, modern launcher style
 // Launcher palette sampled from user screenshot: near-black navy, dark-blue
 // panels, mint accents/sliders/selected, blue-grey text, orange badges.
 // F4 panel / F5 speedometer keep their own OV_/hardcoded colors below.
@@ -281,17 +281,14 @@ static void launchDirect(const string&args,bool stoppable=true){
  // off in the inherited settings. Force the title's original screen
  // effects back on so no replacement composite shader runs during
  // Focus; the slow-motion ability itself stays fully usable.
- // V1.0.18 restore the original Vodka behaviour (user: Focus was
- // clean in Vodka). Engine code differs from upstream only by the
- // F9/F10, overlay and ghosting patches; what was missing here was
- // Vodka's downloaded runtimes (engine/dlss + engine/streamline,
- // now bundled) and his Vodka settings: DLSS Performance + DLSS
- // frame generation 3x and post effects off, while our settings.ini
- // held only frame_generation=3x with no DLSS/Streamline present,
+ // V1.0.18: proven settings — DLSS Performance + DLSS frame
+ // generation 3x, post effects off, bundled runtimes
+ // (engine/dlss + engine/streamline). Without them the title
+ // fell back to its own TAAU path and Focus corrupted.
  // so the title fell back to its own TAAU path and Focus corrupted.
  { // V1.0.19: Upscaler / mode / frame generation / FPS cap controls
    // (Tune > Upscaling & frame generation), defaults = the proven
-   // Vodka behaviour above: DLSS Performance + DLSS FG 3x.
+   // Proven behaviour above: DLSS Performance + DLSS FG 3x.
    auto sel=[&](int r,int d){return (g_cats.size()>1&&r<(int)g_cats[1].rows.size())?g_cats[1].rows[r].sel:d;};
    const char* ups[]={"dlss","fsr","off","xess"};
    const char* scale[]={"0.5","0.58","0.667","0.77","1.0"};
@@ -623,10 +620,10 @@ static bool zipExtract(const std::vector<uint8_t>& zip, const std::string& membe
 }
 
 
-// ---------- runtime downloader (like Vodka's Downloads page) ----------
+// ---------- runtime downloader ----------
 // Official sources only, every archive pin and every installed file
 // verified by SHA-256 before it is moved into engine\. Nothing is
-// installed on a hash mismatch. Manifest mirrors Vodka v0.7.0
+// installed on a hash mismatch. Manifest mirrors the pinned upstream
 // launcher/src-tauri/src/runtimes.rs (same URLs and pins).
 struct RtMember{const char*name;const char*inArchive;const char*sha;};
 struct RtPackage{const char*id;const char*title;const char*detail;const char*folder;
@@ -1450,7 +1447,7 @@ static void draw(HWND hwnd){
    tx(g,54,190+rise,"RUNTIME",56,WT,true);tx(g,54,256+rise,"FILES.",56,TEAL,true);
    tx(g,56,340+rise,"Downloaded from official sources,",20,ML);
    tx(g,56,370+rise,"hash-verified, installed beside",20,ML);
-   tx(g,56,400+rise,"the engine. Like Vodka.",20,ML);
+   tx(g,56,400+rise,"the engine.",20,ML);
    btn(g,56,448,300,54,g_rtBusy?"Downloading...":"Download all missing",720,12,true);
    btn(g,56,518,300,48,"Check installed",721,19);
    tx(g,56,596,"INT8 / MFG are for RTX 20/30/40.",13.5f,DL);
@@ -1759,7 +1756,7 @@ static void sampleStats(bool heavy){
  }
  // Real FPS only. The runtime writes its REAL rendered rate (not the
  // frame-generation shown rate) in two places:
- //   window title: "... | larp 27 fps 37.7 ms/frame 1234 draws/frame"
+ //   window title carries fps / ms-per-frame / draws-per-frame
  //   log line:     "27.3 fps, 37.7 ms/frame (...)"
  // Old parser grabbed the number AFTER "fps" = the ms/frame value, so the
  // panel showed ~39 "FPS" when the game ran at 27 fps / 39 ms. Parse the

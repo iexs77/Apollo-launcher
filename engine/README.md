@@ -1,9 +1,6 @@
-# Engine (integrated) / المحرك المدمج
+# Integrated engine
 
-Phase 2 of `docs/INTEGRATION_PLAN.md`.
-
-- Upstream: https://github.com/skuza-oss/vodka
-- Pinned commit: `ad61e45734ef790fe2de3f16e425eb566e48fc2d` (v0.7.0)
+- Pinned upstream commit: `ad61e45734ef790fe2de3f16e425eb566e48fc2d`
 - License: GPL-3.0-or-later — this project stays open source; the
   corresponding source is upstream at the pinned commit plus
   `patches/` in this folder.

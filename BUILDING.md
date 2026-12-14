@@ -12,8 +12,8 @@ x86_64-w64-mingw32-g++ -O2 -std=c++17 -mwindows \
 ```
 
 ## Integrated engine
-The engine is Vodka v0.7.0 (pinned commit in `engine/README.md`,
-GPL-3.0-or-later) plus `engine/patches/`. On Windows run
+The integrated engine is built from the pinned upstream commit
+(see `engine/README.md`, GPL-3.0-or-later) plus `engine/patches/`. On Windows run
 `engine/build-engine.ps1`; it clones the pinned upstream, applies
 the patches and builds `dist/mena-engine.exe`. Ship it in `engine/`
 beside the launcher with its runtime DLLs and `shader-replace/`.

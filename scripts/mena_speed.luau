@@ -4,7 +4,7 @@
 --   * vise.log line:  MENA_SPEED speed=<n> mph
 --   * vise.storage:   scripts/.data/mena_speed.json  {"mph": <n>}
 -- On foot / no vehicle it publishes nothing, so the launcher shows --.
--- Install: copy this file into the VISE "scripts" folder beside vodka.exe.
+-- Install: copy this file into the VISE "scripts" folder beside the engine.
 -- Uninstall: delete mena_speed.luau from that folder.
 
 vise.log("MENA_SPEED companion ready")
